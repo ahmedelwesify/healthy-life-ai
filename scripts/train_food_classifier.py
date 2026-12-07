@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -41,6 +42,10 @@ def main() -> int:
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--image-size", type=int, default=224)
     parser.add_argument("--val-split", type=float, default=0.2)
+    parser.add_argument("--test-split", type=float, default=0.15, help="held out, never used for model selection")
+    parser.add_argument("--augment", action="store_true", help="phone-photo augmentation (light, angle, framing)")
+    parser.add_argument("--tag", default="", help="label written into the report")
+    parser.add_argument("--seed", type=int, default=7, help="model init / sampling seed; the split stays at seed 7")
     parser.add_argument("--export-tflite", action="store_true")
     args = parser.parse_args()
 
@@ -55,18 +60,100 @@ def main() -> int:
         print("Install the AI extras first: pip install -r requirements-ai.txt", file=sys.stderr)
         return 2
 
+    torch.manual_seed(args.seed)
+    random.seed(args.seed)
+
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    train_tf = transforms.Compose(
-        [
-            transforms.RandomResizedCrop(args.image_size, scale=(0.65, 1.0)),
-            transforms.RandomHorizontalFlip(),
-            transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
-            transforms.ToTensor(),
-            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-        ]
-    )
+    class WarmIndoorLight:
+        """Warm/cool shift: phone photos in a room are not white-balanced like a studio."""
+
+        def __call__(self, tensor):
+            warmth = random.uniform(-0.14, 0.14)
+            tensor = tensor.clone()
+            tensor[0] = (tensor[0] * (1 + warmth)).clamp(0, 1)
+            tensor[2] = (tensor[2] * (1 - warmth)).clamp(0, 1)
+            return tensor
+
+    class MotionBlur:
+        """Hand-shake blur: a short directional kernel, not a symmetric Gaussian."""
+
+        def __init__(self, p: float = 0.35):
+            self.p = p
+
+        def __call__(self, tensor):
+            if random.random() > self.p:
+                return tensor
+            import torch.nn.functional as F
+
+            length = random.choice([3, 5])
+            angle = random.uniform(0, 3.14159)
+            kernel = torch.zeros(1, 1, length, length)
+            mid = length // 2
+            import math
+
+            dx, dy = math.cos(angle), math.sin(angle)
+            for step in range(-mid, mid + 1):
+                x = int(round(mid + dx * step))
+                y = int(round(mid + dy * step))
+                if 0 <= x < length and 0 <= y < length:
+                    kernel[0, 0, y, x] = 1.0
+            kernel /= kernel.sum()
+            kernel = kernel.repeat(3, 1, 1, 1)
+            blurred = F.conv2d(tensor.unsqueeze(0), kernel, padding=mid, groups=3)
+            return blurred.squeeze(0).clamp(0, 1)
+
+    class PlateFraming:
+        """Plate off-centre and small in frame: the way a person photographs a table."""
+
+        def __init__(self, p: float = 0.35):
+            self.p = p
+
+        def __call__(self, tensor):
+            if random.random() > self.p:
+                return tensor
+            import torch.nn.functional as F
+
+            channels, height, width = tensor.shape
+            scale = random.uniform(0.55, 0.85)
+            new_h, new_w = max(32, int(height * scale)), max(32, int(width * scale))
+            small = F.interpolate(
+                tensor.unsqueeze(0), size=(new_h, new_w), mode="bilinear", align_corners=False
+            ).squeeze(0)
+            background = tensor.mean().item() * random.uniform(0.6, 1.0)
+            canvas = torch.full((channels, height, width), background)
+            top = random.randint(0, height - new_h)
+            left = random.randint(0, width - new_w)
+            canvas[:, top : top + new_h, left : left + new_w] = small
+            return canvas.clamp(0, 1)
+
+    if args.augment:
+        train_tf = transforms.Compose(
+            [
+                transforms.RandomResizedCrop(args.image_size, scale=(0.45, 1.0), ratio=(0.75, 1.33)),
+                transforms.RandomHorizontalFlip(),
+                transforms.RandomAffine(degrees=18, translate=(0.12, 0.12), shear=6),
+                transforms.RandomPerspective(distortion_scale=0.25, p=0.4),
+                transforms.ColorJitter(brightness=0.35, contrast=0.3, saturation=0.35, hue=0.05),
+                transforms.ToTensor(),
+                WarmIndoorLight(),
+                MotionBlur(p=0.3),
+                PlateFraming(p=0.3),
+                transforms.RandomApply([transforms.GaussianBlur(kernel_size=3, sigma=(0.1, 1.4))], p=0.3),
+                transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+            ]
+        )
+    else:
+        train_tf = transforms.Compose(
+            [
+                transforms.RandomResizedCrop(args.image_size, scale=(0.65, 1.0)),
+                transforms.RandomHorizontalFlip(),
+                transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
+                transforms.ToTensor(),
+                transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+            ]
+        )
     val_tf = transforms.Compose(
         [
             transforms.Resize(int(args.image_size * 1.14)),
@@ -86,8 +173,10 @@ def main() -> int:
     torch.Generator().manual_seed(7)
     shuffled = torch.randperm(len(base), generator=torch.Generator().manual_seed(7)).tolist()
     val_size = max(1, int(len(base) * args.val_split))
+    test_size = max(1, int(len(base) * args.test_split))
     val_idx = shuffled[:val_size]
-    train_idx = shuffled[val_size:]
+    test_idx = shuffled[val_size : val_size + test_size]
+    train_idx = shuffled[val_size + test_size :]
     train_targets = [base.samples[i][1] for i in train_idx]
     counts = torch.bincount(torch.tensor(train_targets), minlength=len(classes)).float()
     weights = (1.0 / counts.clamp(min=1))[torch.tensor(train_targets)]
@@ -95,10 +184,17 @@ def main() -> int:
 
     train_set = Subset(ImageFolder(args.data, transform=train_tf), train_idx)
     val_set = Subset(ImageFolder(args.data, transform=val_tf), val_idx)
+    test_set = Subset(ImageFolder(args.data, transform=val_tf), test_idx)
     train_size, val_size = len(train_idx), len(val_idx)
 
     train_loader = DataLoader(train_set, batch_size=args.batch_size, sampler=sampler, num_workers=0)
     val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, num_workers=0)
+    test_loader = DataLoader(test_set, batch_size=args.batch_size, shuffle=False, num_workers=0)
+
+    (out_dir / "split.json").write_text(
+        json.dumps({"seed": 7, "train": train_idx, "val": val_idx, "test": test_idx, "classes": classes}),
+        encoding="utf-8",
+    )
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.IMAGENET1K_V1)
@@ -138,12 +234,28 @@ def main() -> int:
             torch.save({"state_dict": model.state_dict(), "classes": classes}, out_dir / "food_model.pt")
             (out_dir / "labels.txt").write_text("\n".join(classes) + "\n", encoding="utf-8")
 
+    test_correct = test_total = 0
+    model.load_state_dict(torch.load(out_dir / "food_model.pt", map_location=device, weights_only=False)["state_dict"])
+    model.eval()
+    with torch.no_grad():
+        for images, labels in test_loader:
+            images, labels = images.to(device), labels.to(device)
+            test_correct += int((model(images).argmax(dim=1) == labels).sum())
+            test_total += labels.size(0)
+    test_accuracy = test_correct / max(test_total, 1)
+    print(f"held-out test accuracy {test_accuracy:.3f} on {test_total} images (never used for selection)")
+
     (out_dir / "training_report.json").write_text(
         json.dumps(
             {
                 "images": len(base),
                 "classes": classes,
                 "val_split": args.val_split,
+                "test_split": args.test_split,
+                "test_images": test_total,
+                "test_accuracy": round(test_accuracy, 4),
+                "augment": bool(args.augment),
+                "tag": args.tag,
                 "best_val_accuracy": round(best_acc, 4),
                 "image_size": args.image_size,
                 "architecture": "mobilenet_v3_small",

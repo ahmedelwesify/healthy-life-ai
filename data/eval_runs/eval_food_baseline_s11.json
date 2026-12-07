@@ -1,0 +1,197 @@
+{
+  "checkpoint": "models/food_baseline_s11/food_model.pt",
+  "images_evaluated": 45,
+  "classes": 39,
+  "top1": 0.2222,
+  "top3": 0.4222,
+  "ece": 0.1755,
+  "per_class_recall": {
+    "baladi_bread": null,
+    "bamia": 0.0,
+    "banana": 0.0,
+    "basbousa": 0.0,
+    "besara": null,
+    "burger": null,
+    "dates": null,
+    "eggs": 0.0,
+    "fattah": 1.0,
+    "feteer": 0.5,
+    "fries": 0.333,
+    "fruit_salad": 0.0,
+    "ful_medames": null,
+    "green_salad": 0.0,
+    "grilled_chicken": 0.0,
+    "grilled_fish": 1.0,
+    "hawawshi": null,
+    "kebda": 1.0,
+    "kofta": null,
+    "koshari": null,
+    "kunafa": 0.0,
+    "lentil_soup": 0.0,
+    "macarona_bechamel": null,
+    "mahalabia": null,
+    "mahshi_kousa": null,
+    "molokhia": 0.0,
+    "nuts": null,
+    "pasta": 0.0,
+    "pizza": null,
+    "shakshuka": 0.0,
+    "shawarma": 0.0,
+    "soft_drink": 1.0,
+    "taameya": 0.333,
+    "tea_sugar": 0.0,
+    "umm_ali": 1.0,
+    "waraq_enab": 0.0,
+    "white_cheese": 0.0,
+    "white_rice": null,
+    "yogurt": 0.0
+  },
+  "per_class_support": {
+    "baladi_bread": 0,
+    "bamia": 2,
+    "banana": 1,
+    "basbousa": 3,
+    "besara": 0,
+    "burger": 0,
+    "dates": 0,
+    "eggs": 2,
+    "fattah": 3,
+    "feteer": 2,
+    "fries": 3,
+    "fruit_salad": 2,
+    "ful_medames": 0,
+    "green_salad": 1,
+    "grilled_chicken": 1,
+    "grilled_fish": 1,
+    "hawawshi": 0,
+    "kebda": 1,
+    "kofta": 0,
+    "koshari": 0,
+    "kunafa": 3,
+    "lentil_soup": 2,
+    "macarona_bechamel": 0,
+    "mahalabia": 0,
+    "mahshi_kousa": 0,
+    "molokhia": 3,
+    "nuts": 0,
+    "pasta": 1,
+    "pizza": 0,
+    "shakshuka": 2,
+    "shawarma": 1,
+    "soft_drink": 1,
+    "taameya": 3,
+    "tea_sugar": 1,
+    "umm_ali": 1,
+    "waraq_enab": 2,
+    "white_cheese": 2,
+    "white_rice": 0,
+    "yogurt": 1
+  },
+  "confusion": {
+    "baladi_bread": {},
+    "bamia": {
+      "eggs": 1,
+      "grilled_fish": 1
+    },
+    "banana": {
+      "burger": 1
+    },
+    "basbousa": {
+      "baladi_bread": 1,
+      "besara": 1,
+      "kunafa": 1
+    },
+    "besara": {},
+    "burger": {},
+    "dates": {},
+    "eggs": {
+      "mahalabia": 2
+    },
+    "fattah": {
+      "fattah": 3
+    },
+    "feteer": {
+      "feteer": 1,
+      "taameya": 1
+    },
+    "fries": {
+      "bamia": 1,
+      "fries": 1,
+      "yogurt": 1
+    },
+    "fruit_salad": {
+      "banana": 1,
+      "green_salad": 1
+    },
+    "ful_medames": {},
+    "green_salad": {
+      "baladi_bread": 1
+    },
+    "grilled_chicken": {
+      "shawarma": 1
+    },
+    "grilled_fish": {
+      "grilled_fish": 1
+    },
+    "hawawshi": {},
+    "kebda": {
+      "kebda": 1
+    },
+    "kofta": {},
+    "koshari": {},
+    "kunafa": {
+      "kebda": 1,
+      "pasta": 1,
+      "pizza": 1
+    },
+    "lentil_soup": {
+      "mahalabia": 1,
+      "mahshi_kousa": 1
+    },
+    "macarona_bechamel": {},
+    "mahalabia": {},
+    "mahshi_kousa": {},
+    "molokhia": {
+      "green_salad": 2,
+      "kunafa": 1
+    },
+    "nuts": {},
+    "pasta": {
+      "grilled_fish": 1
+    },
+    "pizza": {},
+    "shakshuka": {
+      "koshari": 1,
+      "pizza": 1
+    },
+    "shawarma": {
+      "basbousa": 1
+    },
+    "soft_drink": {
+      "soft_drink": 1
+    },
+    "taameya": {
+      "kunafa": 1,
+      "taameya": 1,
+      "waraq_enab": 1
+    },
+    "tea_sugar": {
+      "mahalabia": 1
+    },
+    "umm_ali": {
+      "umm_ali": 1
+    },
+    "waraq_enab": {
+      "baladi_bread": 1,
+      "pasta": 1
+    },
+    "white_cheese": {
+      "grilled_fish": 1,
+      "hawawshi": 1
+    },
+    "white_rice": {},
+    "yogurt": {
+      "mahalabia": 1
+    }
+  }
+}

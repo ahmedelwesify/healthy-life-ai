@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--data", default="data/food_photos")
     parser.add_argument("--checkpoint", default="models/food/food_model.pt")
     parser.add_argument("--image-size", type=int, default=160)
+    parser.add_argument("--split", default="", help="split.json from training: evaluate its held-out test indices")
     parser.add_argument("--out", default="data/train_eval_report.json")
     args = parser.parse_args()
 
@@ -62,10 +63,15 @@ def main() -> int:
         transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
     ])
     base = ImageFolder(args.data, transform=tf)
-    shuffled = torch.randperm(len(base), generator=torch.Generator().manual_seed(7)).tolist()
-    val_size = max(1, int(len(base) * 0.2))
-    val_idx = shuffled[:val_size]
-    loader = DataLoader(Subset(base, val_idx), batch_size=32, shuffle=False, num_workers=0)
+    if args.split:
+        import json as _json
+
+        split = _json.loads(Path(args.split).read_text(encoding="utf-8"))
+        eval_idx = split["test"]
+    else:
+        shuffled = torch.randperm(len(base), generator=torch.Generator().manual_seed(7)).tolist()
+        eval_idx = shuffled[: max(1, int(len(base) * 0.2))]
+    loader = DataLoader(Subset(base, eval_idx), batch_size=32, shuffle=False, num_workers=0)
 
     top1 = top3 = total = 0
     per_class_hit = {c: [0, 0] for c in classes}
