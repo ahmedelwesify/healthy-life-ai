@@ -147,7 +147,7 @@ def search_scored(query: str, limit: int = 10) -> list[tuple[float, Dish]]:
     if not q:
         return []
     query_tokens = _tokens(query)
-    scored: list[tuple[float, Dish]] = []
+    scored: list[tuple[float, Dish, int]] = []
     for dish in all_dishes().values():
         name = _normalize(dish.name_en + " " + dish.name_ar)
         haystack = _normalize(
@@ -156,15 +156,19 @@ def search_scored(query: str, limit: int = 10) -> list[tuple[float, Dish]]:
         score = 0.0
         if len(q) > 2 and q in haystack:
             score += 3.0
+        name_hits = 0
         for token in query_tokens:
             if token in _tokens(name):
                 score += 2.0
+                name_hits += 1
             elif token in haystack:
                 score += 0.75
         if score:
-            scored.append((round(score, 2), dish))
-    scored.sort(key=lambda item: (-item[0], item[1].name_en))
-    return scored[:limit]
+            # Prefer dishes whose own name matched, then the more specific (shorter) name,
+            # so "رز وفراخ" does not land on "شاورما فراخ".
+            scored.append((round(score, 2) + 0.1 * name_hits, dish, len(name)))
+    scored.sort(key=lambda item: (-item[0], item[2], item[1].name_en))
+    return [(score, dish) for score, dish, _ in scored[:limit]]
 
 
 def search(query: str, limit: int = 10) -> list[Dish]:
