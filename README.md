@@ -184,3 +184,38 @@ Same nutrition shape as the photo endpoint, from Open Food Facts, no API key. Eg
 (622-prefix) products are mostly missing from that database, so the service says
 "not found, type it from the pack" instead of guessing. See `docs/API.md` and
 `docs/EVALUATION.md`.
+
+## Deploying the container
+
+The image is built and published to GitHub Container Registry by
+`.github/workflows/docker-publish.yml` on every push to `main` (tags `latest` and
+`sha-<short>`), using the built-in `GITHUB_TOKEN` - no extra secret needed:
+
+```
+ghcr.io/ahmedelwesify/healthy-life-ai:latest
+```
+
+Run it locally:
+
+```
+docker build -t healthy-life-ai .
+docker run -p 8000:8000 \
+  -e HLAI_CORS_ORIGINS=https://healthylifefe2026.z1.web.core.windows.net,http://localhost:4200 \
+  healthy-life-ai
+```
+
+What the image already does for you: CLIP weights are baked in (no 580 MB download on
+the first request), the model is preloaded and warmed at startup (`HLAI_PRELOAD_FOOD_MODEL=1`,
+about 25 s of startup in exchange for a 0.2 s first photo), it runs as a non-root user, and
+it listens on `$PORT` (default 8000).
+
+Environment the host must set:
+
+| variable | value |
+| --- | --- |
+| `HLAI_CORS_ORIGINS` | exact origins, comma separated, no trailing slash: `https://healthylifefe2026.z1.web.core.windows.net,http://localhost:4200` |
+| `HLAI_DB_PATH` | optional; point at `/tmp/...` if the host has no persistent disk |
+| `PORT` | optional; the platform's port, defaults to 8000 |
+
+`allow_credentials` is on, so `*` is not a valid origin value - list the origins.
+The photo dataset (`data/food_photos`) is not in the image; the service never reads it.

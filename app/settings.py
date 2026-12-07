@@ -20,6 +20,13 @@ def _str(name: str, default: str) -> str:
     return os.getenv(name, default).strip()
 
 
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _float(name: str, default: float) -> float:
     try:
         return float(os.getenv(name, "") or default)
@@ -35,7 +42,7 @@ class Settings:
         default_factory=lambda: tuple(
             item.strip()
             for item in _str(
-                "HLAI_CORS_ORIGINS", "http://localhost:3000,http://localhost:5173"
+                "HLAI_CORS_ORIGINS", "http://localhost:3000,http://localhost:4200,http://localhost:5173"
             ).split(",")
             if item.strip()
         )
@@ -46,6 +53,9 @@ class Settings:
     clip_model: str = field(default_factory=lambda: _str("HLAI_CLIP_MODEL", "openai/clip-vit-base-patch32"))
     tflite_model: str = field(default_factory=lambda: _str("HLAI_TFLITE_MODEL", ""))
     tflite_labels: str = field(default_factory=lambda: _str("HLAI_TFLITE_LABELS", ""))
+    # Load CLIP during startup instead of on the first photo. Worth it in a container
+    # (turns a 20 s first request into ~0.2 s) and pointless in tests.
+    preload_food_model: bool = field(default_factory=lambda: _bool("HLAI_PRELOAD_FOOD_MODEL", False))
     food_min_confidence: float = field(default_factory=lambda: _float("HLAI_FOOD_MIN_CONFIDENCE", 0.35))
     food_min_margin: float = field(default_factory=lambda: _float("HLAI_FOOD_MIN_MARGIN", 0.10))
 

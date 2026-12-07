@@ -1,7 +1,9 @@
-# Core API. Small and fast to install; the service degrades gracefully without the AI extras.
-fastapi>=0.115
-uvicorn[standard]>=0.30
-pydantic>=2.7
-python-multipart>=0.0.9
-pillow>=10.0
-numpy>=1.26
+# Core API. Pinned: an unpinned resolve has already broken this project once
+# (transformers 5.x changed the CLIP feature output shape).
+fastapi==0.162.5
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+python-multipart==0.0.32
+pillow==12.3.0
+numpy==2.2.6
+httpx==0.28.1

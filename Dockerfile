@@ -1,15 +1,43 @@
+# syntax=docker/dockerfile:1
 FROM python:3.11-slim
 
+# HF_HOME keeps the CLIP weights in one place that the image bakes and the app reads.
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/app/.cache/huggingface \
+    HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HLAI_PRELOAD_FOOD_MODEL=1 \
+    HLAI_FOOD_BACKEND=clip \
+    PORT=8000
+
 WORKDIR /app
-ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 
 COPY requirements.txt requirements-ai.txt ./
-RUN pip install -r requirements.txt \
- && pip install -r requirements-ai.txt --extra-index-url https://download.pytorch.org/whl/cpu
+
+# CPU wheels first, so pip cannot pull the multi-gigabyte CUDA build of torch.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.14.1+cpu torchvision==0.29.2+cpu \
+ && pip install -r requirements.txt -r requirements-ai.txt
+
+# Bake the CLIP weights into the image: without this the first food request spends
+# a minute downloading ~580 MB before it can answer.
+ARG HLAI_CLIP_MODEL=openai/clip-vit-base-patch32
+RUN python -c "from transformers import CLIPModel, CLIPProcessor; \
+CLIPModel.from_pretrained('${HLAI_CLIP_MODEL}'); CLIPProcessor.from_pretrained('${HLAI_CLIP_MODEL}')"
 
 COPY app ./app
-COPY data ./data
+
+# Writable state lives here (sqlite). The photo dataset is deliberately not copied:
+# the running service never reads it.
+RUN mkdir -p /app/data/user_data /app/.cache/huggingface \
+ && useradd --create-home --uid 10001 appuser \
+ && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s \
+    CMD python -c "import os,urllib.request;urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\",\"8000\")}/health')"
+
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

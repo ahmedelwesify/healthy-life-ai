@@ -27,6 +27,26 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.store = Store(settings.db_path)
     logger.info("healthy-life-ai %s ready (food backend=%s)", __version__, settings.food_backend)
+
+    if settings.preload_food_model:
+        # Loading CLIP takes ~20 s on CPU. Do it here so the first user photo is fast,
+        # and never let a failure take the service down: the endpoint reports 503 itself.
+        import anyio
+
+        from app.food.backends import get_backend
+
+        try:
+            def _load():
+                backend = get_backend(settings)
+                warmup = getattr(backend, "warmup", None)
+                if callable(warmup):
+                    warmup()
+                return backend
+
+            await anyio.to_thread.run_sync(_load)
+            logger.info("food backend preloaded and warmed")
+        except Exception as error:  # pragma: no cover - depends on the host
+            logger.warning("food backend preload failed; photo endpoints will report 503: %s", error)
     yield
 
 

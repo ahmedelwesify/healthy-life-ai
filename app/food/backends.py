@@ -162,6 +162,11 @@ class ClipBackend:
             log.info("built %d label embeddings from %d prompts", len(labels), len(prompts))
             return self._text_features
 
+    def warmup(self) -> None:
+        """Build the label embeddings now instead of on the first photo (~3 s on CPU)."""
+
+        self._ensure_text_features()
+
     def predict(self, image: Image.Image, top_k: int = 5) -> list[Prediction]:
         text_features = self._ensure_text_features()
         inputs = self._processor(images=image.convert("RGB"), return_tensors="pt")
