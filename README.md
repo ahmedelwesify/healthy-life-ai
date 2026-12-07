@@ -170,3 +170,17 @@ Egyptian dish calorie references from [DEXTRA](https://dexterity.fitness), USDA
 FoodData Central, the COST recipe book, and the team's earlier
 `Models-for-food-and-water-AI` catalog. Water references: EFSA 2010, IOM 2004,
 ACSM 2007. CLIP: `openai/clip-vit-base-patch32`.
+
+## Barcode lookup
+
+Scan a packaged product instead of photographing a plate:
+
+```
+curl -X POST localhost:8000/v1/barcode/lookup -H 'content-type: application/json' \
+  -d '{"barcode": "5449000000996", "grams": 330}'
+```
+
+Same nutrition shape as the photo endpoint, from Open Food Facts, no API key. Egyptian
+(622-prefix) products are mostly missing from that database, so the service says
+"not found, type it from the pack" instead of guessing. See `docs/API.md` and
+`docs/EVALUATION.md`.

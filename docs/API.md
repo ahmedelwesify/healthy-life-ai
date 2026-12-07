@@ -169,3 +169,32 @@ The parser alone; same output as `parsed` above.
 
 `GET /health` - status, food backend availability, catalog size, database path.
 `GET /v1/meta/models` - active models, references, catalog size, disclaimer.
+
+## Barcode lookup
+
+A packaged product is identified exactly, so there is no confidence guess, but the label
+comes from Open Food Facts (volunteer-maintained) and may be missing fields.
+
+```
+POST /v1/barcode/lookup        {"barcode": "5449000000996", "grams": 330}
+GET  /v1/barcode/{barcode}?grams=330
+```
+
+Response fields mirror `/v1/food/analyze` where it makes sense: `status`, `product`,
+`portion`, `nutrition`, `health`, `percent_of_2000_kcal`, `warnings`, `provenance`,
+`latency_ms`, `disclaimer`.
+
+`status` values:
+
+| status | meaning | HTTP |
+| --- | --- | --- |
+| `ok` | label complete, nutrition computed | 200 |
+| `incomplete` | product found but energy or macros missing; `nutrition.missing` names them | 200 |
+| `not_found` | barcode is valid but not in the database | 200 |
+| invalid barcode (checksum) | the digits are wrong; scan again | 422 |
+| upstream failure | Open Food Facts unreachable, 5xx or rate-limiting | 502 |
+
+`portion.basis` is `weighed` when the caller sent grams, `serving_size` when the product
+declares one, otherwise `assumed_100g`. Missing macros are scored as zero and named in
+`warnings`; they are never filled in from a similar product. Successful lookups are cached
+for 30 days (`HLAI_BARCODE_CACHE`, `HLAI_BARCODE_CACHE_TTL_DAYS`).

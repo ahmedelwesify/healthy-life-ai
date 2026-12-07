@@ -47,7 +47,7 @@ def main() -> int:
     try:
         import torch
         from torch import nn
-        from torch.utils.data import DataLoader, random_split, WeightedRandomSampler
+        from torch.utils.data import DataLoader, Subset, WeightedRandomSampler
         from torchvision import transforms
         from torchvision.datasets import ImageFolder
         from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights
@@ -80,19 +80,25 @@ def main() -> int:
     classes = base.classes
     print(f"{len(base)} images, {len(classes)} classes: {classes}")
 
-    targets = [label for _, label in base.samples]
-    counts = torch.bincount(torch.tensor(targets), minlength=len(classes)).float()
-    weights = (1.0 / counts.clamp(min=1))[torch.tensor(targets)]
-    sampler = WeightedRandomSampler(weights, num_samples=len(targets), replacement=True)
-
+    # Split first, then weight by the training split only: a sampler built over the full
+    # dataset hands indices past the end of the training Subset.
+    indices = list(range(len(base)))
+    torch.Generator().manual_seed(7)
+    shuffled = torch.randperm(len(base), generator=torch.Generator().manual_seed(7)).tolist()
     val_size = max(1, int(len(base) * args.val_split))
-    train_size = len(base) - val_size
-    train_set, val_set = random_split(base, [train_size, val_size], generator=torch.Generator().manual_seed(7))
-    train_set.dataset = ImageFolder(args.data, transform=train_tf)
-    val_set.dataset = ImageFolder(args.data, transform=val_tf)
+    val_idx = shuffled[:val_size]
+    train_idx = shuffled[val_size:]
+    train_targets = [base.samples[i][1] for i in train_idx]
+    counts = torch.bincount(torch.tensor(train_targets), minlength=len(classes)).float()
+    weights = (1.0 / counts.clamp(min=1))[torch.tensor(train_targets)]
+    sampler = WeightedRandomSampler(weights, num_samples=len(train_idx), replacement=True)
 
-    train_loader = DataLoader(train_set, batch_size=args.batch_size, sampler=sampler, num_workers=2)
-    val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, num_workers=2)
+    train_set = Subset(ImageFolder(args.data, transform=train_tf), train_idx)
+    val_set = Subset(ImageFolder(args.data, transform=val_tf), val_idx)
+    train_size, val_size = len(train_idx), len(val_idx)
+
+    train_loader = DataLoader(train_set, batch_size=args.batch_size, sampler=sampler, num_workers=0)
+    val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, num_workers=0)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.IMAGENET1K_V1)

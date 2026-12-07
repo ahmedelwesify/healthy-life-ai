@@ -5,6 +5,7 @@ import tempfile
 # Must be set before app modules import settings.
 os.environ.setdefault("HLAI_FOOD_BACKEND", "stub")
 os.environ["HLAI_DB_PATH"] = os.path.join(tempfile.mkdtemp(prefix="hlai-test-"), "test.sqlite3")
+os.environ["HLAI_BARCODE_CACHE"] = os.path.join(tempfile.mkdtemp(prefix="hlai-barcode-"), "cache.sqlite3")
 os.environ["HLAI_LLM_BASE_URL"] = ""
 os.environ["HLAI_LLM_MODEL"] = ""
 

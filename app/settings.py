@@ -54,6 +54,14 @@ class Settings:
     llm_api_key: str = field(default_factory=lambda: _str("HLAI_LLM_API_KEY", ""))
     llm_model: str = field(default_factory=lambda: _str("HLAI_LLM_MODEL", ""))
 
+    # Barcode lookup (Open Food Facts, no key needed)
+    off_base_url: str = field(default_factory=lambda: _str("HLAI_OFF_BASE_URL", "https://world.openfoodfacts.org"))
+    barcode_timeout: float = field(default_factory=lambda: _float("HLAI_BARCODE_TIMEOUT", 6.0))
+    barcode_cache_path: str = field(
+        default_factory=lambda: _str("HLAI_BARCODE_CACHE", str(BASE_DIR / "data" / "user_data" / "barcode_cache.sqlite3"))
+    )
+    barcode_cache_ttl_days: float = field(default_factory=lambda: _float("HLAI_BARCODE_CACHE_TTL_DAYS", 30.0))
+
     # Storage
     db_path: str = field(default_factory=lambda: _str("HLAI_DB_PATH", str(BASE_DIR / "data" / "user_data" / "healthylife.sqlite3")))
 

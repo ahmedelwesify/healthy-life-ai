@@ -34,13 +34,38 @@ class HealthScore:
 
 
 def health_score(dish: Dish) -> HealthScore:
-    kcal = max(dish.kcal_100g, 1.0)
+    return health_score_from_values(
+        kcal=dish.kcal_100g,
+        protein_g=dish.protein_100g,
+        fiber_g=dish.fiber_100g,
+        sugar_g=dish.sugar_100g,
+        sodium_mg=dish.sodium_mg_100g,
+        is_fried=dish.is_fried,
+    )
+
+
+def health_score_from_values(
+    *,
+    kcal: float,
+    protein_g: float | None,
+    fiber_g: float | None,
+    sugar_g: float | None,
+    sodium_mg: float | None,
+    is_fried: bool = False,
+) -> HealthScore:
+    """Same arithmetic for a catalog dish or a packaged product's label.
+
+    Missing label fields score as zero rather than guessing a value, and the missing
+    pieces are named in the returned parts so the app can say what it did not know.
+    """
+
+    kcal = max(kcal, 1.0)
     per_100kcal = 100.0 / kcal
 
-    protein_density = dish.protein_100g * per_100kcal
-    fiber_density = dish.fiber_100g * per_100kcal
-    sugar_density = dish.sugar_100g * per_100kcal
-    sodium_density = dish.sodium_mg_100g * per_100kcal
+    protein_density = (protein_g or 0.0) * per_100kcal
+    fiber_density = (fiber_g or 0.0) * per_100kcal
+    sugar_density = (sugar_g or 0.0) * per_100kcal
+    sodium_density = (sodium_mg or 0.0) * per_100kcal
 
     parts: list[ScorePart] = []
 
@@ -56,8 +81,12 @@ def health_score(dish: Dish) -> HealthScore:
     n_penalty = 15.0 * min(sodium_density / SODIUM_HIGH_MG_PER_100KCAL, 1.0)
     parts.append(ScorePart("sodium_penalty", -round(n_penalty, 1), 15.0, f"{sodium_density:.0f} mg sodium per 100 kcal"))
 
-    fried_penalty = 10.0 if dish.is_fried else 0.0
-    parts.append(ScorePart("fried_penalty", -fried_penalty, 10.0, "fried" if dish.is_fried else "not fried"))
+    fried_penalty = 10.0 if is_fried else 0.0
+    parts.append(ScorePart("fried_penalty", -fried_penalty, 10.0, "fried" if is_fried else "not fried"))
+
+    for name, value in (("protein", protein_g), ("fiber", fiber_g), ("sugar", sugar_g), ("sodium", sodium_mg)):
+        if value is None:
+            parts.append(ScorePart(f"{name}_missing", 0.0, 0.0, "not on the label; scored as zero"))
 
     # Baseline 40 keeps an average dish in the 40-70 band instead of bottoming out.
     raw = 40.0 + sum(part.points for part in parts)
