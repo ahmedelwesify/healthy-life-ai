@@ -1,0 +1,151 @@
+# Healthy Life AI
+
+The AI half of the Healthy Life graduation project: food recognition from a photo,
+a hydration model, a bilingual nutrition chatbot, a weekly Egyptian meal planner,
+healthier swaps, and weight-trend forecasting.
+
+It is a standalone FastAPI service. It does not touch the ASP.NET backend, and it
+does not assume any endpoint there exists. Wire it in when the team decides to.
+
+Arabic and English throughout: dish names, chatbot answers, water messages, plan days.
+
+---
+
+## What it does
+
+| Capability | Endpoint | How it works |
+|---|---|---|
+| Food recognition + calories + macros | `POST /v1/food/analyze` | Zero-shot CLIP over a 39-dish Egyptian catalog. No training data needed. |
+| Dish candidates while framing | `POST /v1/food/recognize` | Same model, top-k only. |
+| Portion estimate | `POST /v1/food/portion` | Weighed grams, or plate-diameter scaling, or catalog portion. Says which. |
+| Water target | `POST /v1/water/target` | EFSA/IOM adequate intake + weight, exercise, heat, humidity, altitude, pregnancy, drinking history. Published references returned with every answer. |
+| Nutrition chatbot | `POST /v1/chat` | Intent routing into the service's own models + BM25 retrieval over 26 sourced answers. Optional LLM, works with no key. |
+| Energy/macro targets | `POST /v1/plan/targets` | Mifflin-St Jeor, activity factor, goal delta, protein floor, calorie floor. |
+| Weekly meal plan | `POST /v1/plan/weekly` | Constraint optimiser over the catalog; standard or Ramadan pattern, vegetarian, no-fried, budget, dislikes. Includes a grocery list. |
+| Healthier swaps | `POST /v1/swaps` | Rule table for real Egyptian swaps + catalog search by nutrition score. |
+| Food log | `POST /v1/log/meal`, `GET /v1/log/day` | SQLite, per-portion macros. |
+| Insights | `POST /v1/log/insights` | Averages vs targets, rule-based flags in AR and EN, top dishes, logging consistency. |
+| Progress forecast | `POST /v1/progress/forecast` | EWMA trend + least-squares slope with a 95% band, plus an energy-balance scenario. |
+
+Full request/response reference: [`docs/API.md`](docs/API.md).
+Model cards and limits: [`docs/MODEL_CARDS.md`](docs/MODEL_CARDS.md).
+Measured numbers: [`docs/EVALUATION.md`](docs/EVALUATION.md).
+
+---
+
+## Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt                        # core, ~30 s
+pip install -r requirements-ai.txt --extra-index-url https://download.pytorch.org/whl/cpu   # CLIP + torch
+uvicorn app.main:app --reload --port 8000
+```
+
+Open <http://127.0.0.1:8000/docs> for interactive docs.
+
+First food request downloads the CLIP weights (~600 MB) once, then answers in about
+200 ms on CPU. If torch is not installed the rest of the service still runs and the
+food endpoints return a clear 503 instead of crashing.
+
+```bash
+curl -X POST http://127.0.0.1:8000/v1/food/analyze -F "image=@meal.jpg" -F "grams=450"
+
+curl -X POST http://127.0.0.1:8000/v1/water/target \
+  -H 'Content-Type: application/json' \
+  -d '{"weight_kg":82,"age_years":22,"sex":"male","activity_minutes":60,"temperature_c":34}'
+
+curl -X POST http://127.0.0.1:8000/v1/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"الكشري كام سعرة؟"}'
+```
+
+### Docker
+
+```bash
+docker compose up --build
+```
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest            # 33 tests, no model download, runs in about a second
+```
+
+---
+
+## How the models work, and where they stop
+
+**Food recognition.** The team has no labelled photos, so training a classifier now
+would mean training on nothing. Instead each catalog dish becomes a set of text
+prompts in English and Arabic, CLIP embeds the photo and the prompts, and the closest
+prompt wins. A dozen negative prompts ("an empty plate", "a table", "a person") let
+the model answer "this is not a dish" instead of forcing a guess. If the top score is
+below the confidence threshold, or the top two are close, the response says
+`needs_confirmation` and returns the top three for the user to tap.
+
+When the team does collect photos, `scripts/train_food_classifier.py` fine-tunes a
+MobileNetV3 head on a folder-per-class dataset and exports a `.tflite`; set
+`HLAI_FOOD_BACKEND=tflite` and the same API serves the trained model. The existing
+`final_model.tflite` from the earlier repo drops in this way too.
+
+**Portion size.** A single photo cannot give grams. Rather than fake precision, the
+service takes a weighed number when it has one, scales by plate diameter when the app
+sends it (about 30% error, labelled as such), and otherwise uses the catalog's typical
+Egyptian portion with a multiplier the user controls. `portion.method` and
+`portion.confidence` are always returned.
+
+**Water.** The earlier model regressed how much water people *reported drinking*
+(R² 0.095) - that is mostly habit, not need. This one estimates a need and shows the
+arithmetic: EFSA adequate intake for age and sex, a 30 ml/kg floor for larger bodies,
+ACSM sweat rates for exercise, heat and humidity adjustments, pregnancy and lactation,
+minus the ~20% of water that comes from food. It caps at 4 L/day, warns above 1 L/hour,
+paces increases against the user's recent intake, and refuses to give a number at all
+for kidney disease or heart failure.
+
+**Chatbot.** Intent detection routes to the service's own models, so a question about
+koshari returns the same number the food endpoint would. Everything else comes from a
+curated knowledge base with sources. A safety layer runs first: medical conditions,
+pregnancy, eating-disorder signals and crash diets get a referral or a caution, and a
+model's answer cannot override that. With `HLAI_LLM_*` set, an OpenAI-compatible model
+rephrases the same grounded context; without it, the offline engine answers.
+
+---
+
+## Layout
+
+```
+app/
+  main.py            FastAPI app, CORS, lifespan
+  settings.py        env config with working defaults
+  data/              dish catalog (CSV), knowledge base (JSONL), tflite label map
+  food/              backends (clip / tflite / stub), portion, scoring, swaps, pipeline
+  water/             references, needs model, progress
+  chat/              engine, BM25 retrieval, providers, safety
+  planning/          energy targets, meal planner
+  tracking/          SQLite store, insights, forecast
+  routers/           one router per area, all endpoints
+scripts/             evaluate_food.py, train_food_classifier.py
+tests/               33 tests, stub backend, no downloads
+docs/                API, model cards, evaluation
+data/eval_images/    small sanity image set used for the numbers in docs
+```
+
+---
+
+## Honest limits
+
+- Nutrition values are reference-table estimates, not lab measurements. 13 of 39 rows
+  are recipe-composition estimates (`basis` says which).
+- The food model covers 39 dishes. Anything outside that gets rejected or offered as a
+  low-confidence guess, never silently mapped to the nearest dish.
+- Portion size from an image is coarse by construction.
+- Nothing here is medical advice, and the service says so in its own responses.
+
+## Credits
+
+Egyptian dish calorie references from [DEXTRA](https://dexterity.fitness), USDA
+FoodData Central, the COST recipe book, and the team's earlier
+`Models-for-food-and-water-AI` catalog. Water references: EFSA 2010, IOM 2004,
+ACSM 2007. CLIP: `openai/clip-vit-base-patch32`.

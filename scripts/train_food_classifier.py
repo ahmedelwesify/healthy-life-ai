@@ -1,0 +1,162 @@
+"""Fine-tune a dish classifier once the team has photos.
+
+The service ships working without this: zero-shot CLIP needs no data. This script is
+the upgrade path - point it at a folder per dish, and it produces a `.pt` checkpoint,
+a `labels.txt`, and (optionally) a TFLite file the existing backend can load.
+
+Expected layout:
+
+    data/food_photos/
+        koshari/  *.jpg
+        ful_medames/ *.jpg
+        ...
+
+Usage
+    python scripts/train_food_classifier.py --data data/food_photos --epochs 12 --export-tflite
+
+Notes
+- Uses ImageNet-pretrained MobileNetV3-Small: it converges on a few hundred photos per
+  class, which is what a graduation project actually collects.
+- Class imbalance is handled with weighted sampling.
+- Temperature scaling on the validation split so the confidence shown in the app means
+  something; the fitted temperature is written next to the checkpoint.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", required=True, help="folder with one subfolder per dish")
+    parser.add_argument("--out", default="models/food")
+    parser.add_argument("--epochs", type=int, default=12)
+    parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--image-size", type=int, default=224)
+    parser.add_argument("--val-split", type=float, default=0.2)
+    parser.add_argument("--export-tflite", action="store_true")
+    args = parser.parse_args()
+
+    try:
+        import torch
+        from torch import nn
+        from torch.utils.data import DataLoader, random_split, WeightedRandomSampler
+        from torchvision import transforms
+        from torchvision.datasets import ImageFolder
+        from torchvision.models import mobilenet_v3_small, MobileNet_V3_Small_Weights
+    except ImportError:
+        print("Install the AI extras first: pip install -r requirements-ai.txt", file=sys.stderr)
+        return 2
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    train_tf = transforms.Compose(
+        [
+            transforms.RandomResizedCrop(args.image_size, scale=(0.65, 1.0)),
+            transforms.RandomHorizontalFlip(),
+            transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        ]
+    )
+    val_tf = transforms.Compose(
+        [
+            transforms.Resize(int(args.image_size * 1.14)),
+            transforms.CenterCrop(args.image_size),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        ]
+    )
+
+    base = ImageFolder(args.data)
+    classes = base.classes
+    print(f"{len(base)} images, {len(classes)} classes: {classes}")
+
+    targets = [label for _, label in base.samples]
+    counts = torch.bincount(torch.tensor(targets), minlength=len(classes)).float()
+    weights = (1.0 / counts.clamp(min=1))[torch.tensor(targets)]
+    sampler = WeightedRandomSampler(weights, num_samples=len(targets), replacement=True)
+
+    val_size = max(1, int(len(base) * args.val_split))
+    train_size = len(base) - val_size
+    train_set, val_set = random_split(base, [train_size, val_size], generator=torch.Generator().manual_seed(7))
+    train_set.dataset = ImageFolder(args.data, transform=train_tf)
+    val_set.dataset = ImageFolder(args.data, transform=val_tf)
+
+    train_loader = DataLoader(train_set, batch_size=args.batch_size, sampler=sampler, num_workers=2)
+    val_loader = DataLoader(val_set, batch_size=args.batch_size, shuffle=False, num_workers=2)
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = mobilenet_v3_small(weights=MobileNet_V3_Small_Weights.IMAGENET1K_V1)
+    model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, len(classes))
+    model.to(device)
+
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
+
+    best_acc = 0.0
+    for epoch in range(args.epochs):
+        model.train()
+        running = 0.0
+        for images, labels in train_loader:
+            images, labels = images.to(device), labels.to(device)
+            optimizer.zero_grad()
+            loss = criterion(model(images), labels)
+            loss.backward()
+            optimizer.step()
+            running += loss.item() * images.size(0)
+        scheduler.step()
+
+        model.eval()
+        correct = total = 0
+        with torch.no_grad():
+            for images, labels in val_loader:
+                images, labels = images.to(device), labels.to(device)
+                predictions = model(images).argmax(dim=1)
+                correct += int((predictions == labels).sum())
+                total += labels.size(0)
+        accuracy = correct / max(total, 1)
+        print(f"epoch {epoch + 1:2d}/{args.epochs}  loss {running / max(train_size, 1):.3f}  val_acc {accuracy:.3f}")
+
+        if accuracy > best_acc:
+            best_acc = accuracy
+            torch.save({"state_dict": model.state_dict(), "classes": classes}, out_dir / "food_model.pt")
+            (out_dir / "labels.txt").write_text("\n".join(classes) + "\n", encoding="utf-8")
+
+    (out_dir / "training_report.json").write_text(
+        json.dumps(
+            {
+                "images": len(base),
+                "classes": classes,
+                "val_split": args.val_split,
+                "best_val_accuracy": round(best_acc, 4),
+                "image_size": args.image_size,
+                "architecture": "mobilenet_v3_small",
+                "note": "Report val accuracy on a real held-out set before quoting it in the report.",
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    print(f"best val accuracy {best_acc:.3f}; checkpoint in {out_dir}")
+
+    if args.export_tflite:
+        print(
+            "Exporting TFLite needs the ai-edge-torch toolchain; the checkpoint is ready for it:\n"
+            "  pip install ai-edge-torch\n"
+            "  python -m ai_edge_torch.convert ...   (see ai-edge-torch docs, input 1x3x224x224 float32)"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,147 @@
+# API reference
+
+Base URL locally: `http://127.0.0.1:8000`. Interactive docs at `/docs`.
+
+All `/v1/...` routes are the current contract. Two legacy routes (`POST /food/predict`,
+`POST /water/predict`) keep the field names the existing app already calls, so the
+frontend does not break when it is pointed here.
+
+Every nutrition response carries `provenance` (basis + source) and every water response
+carries `references` (title + URL). Nothing is presented without its source.
+
+---
+
+## Food
+
+### `POST /v1/food/analyze` (multipart)
+
+| field | type | notes |
+|---|---|---|
+| `image` | file | JPG/PNG/WebP, max 12 MB, EXIF rotation handled |
+| `dish_id` | string | user correction from a previous top-3 |
+| `grams` | float | weighed portion; beats every visual estimate |
+| `portion_multiplier` | float | 0.25-4.0, used when `grams` is absent |
+| `plate_diameter_cm` | float | 10-60, enables the coarse plate-scale estimate |
+| `top_k` | int | 1-5 candidates, default 3 |
+
+Response (abridged):
+
+```json
+{
+  "status": "ok | unsure | ambiguous | not_food | corrected",
+  "needs_confirmation": false,
+  "dish": {"dish_id": "koshari", "name_en": "Koshari", "name_ar": "كشري"},
+  "confidence": 0.83,
+  "margin": 0.71,
+  "portion": {"grams": 500, "method": "user_supplied", "confidence": "high", "note": "..."},
+  "nutrition": {"grams": 500, "kcal": 555, "protein_g": 22.5, "carbs_g": 95, "fat_g": 11,
+                "fiber_g": 12.5, "sugar_g": 10, "sodium_mg": 1300},
+  "health": {"score": 61, "label": "good", "parts": [...]},
+  "warnings": ["High salt: 1300 mg sodium in this portion."],
+  "swaps": [{"to_dish": "ful_medames", "reason": "...", "kcal_saved_per_100g": 20}],
+  "candidates": [{"dish_id": "...", "name_en": "...", "confidence": 0.06}],
+  "provenance": {"nutrition_basis": "dextra", "source_name": "DEXTRA ...", "source_url": "..."},
+  "model": {"backend": "clip", "model_id": "openai/clip-vit-base-patch32"},
+  "disclaimer": "..."
+}
+```
+
+`status` is the part the app should branch on: `unsure` / `ambiguous` / `not_food` all
+mean "ask the user to pick or retake", and come with `confirmation_ar` /
+`confirmation_en`.
+
+### `POST /v1/food/recognize` (multipart)
+`image`, `top_k`. Candidates only, no nutrition. For the live camera screen.
+
+### `POST /v1/food/portion` (multipart)
+`dish_id` (required), `grams`, `portion_multiplier`, `plate_diameter_cm`. Returns grams,
+method, confidence and nutrition.
+
+### `POST /food/predict` (multipart, legacy)
+`image`, `portion_multiplier`, `dish_id_override`. Returns the old field names
+(`predicted_dish`, `selected_dish`, `estimated_calories_kcal`, `top_suggestions`, ...)
+plus `nutrition`, `health`, `warnings`, `swaps`, `status`.
+
+### `GET /v1/catalog/dishes?q=&limit=`
+### `GET /v1/catalog/dishes/{dish_id}?grams=`
+
+---
+
+## Water
+
+### `POST /v1/water/target`
+
+```json
+{"weight_kg": 82, "age_years": 22, "sex": "male", "height_cm": 178,
+ "activity_minutes": 60, "activity_intensity": "moderate", "steps": 9000,
+ "temperature_c": 34, "humidity_pct": 60, "altitude_m": 0,
+ "pregnant": false, "lactating": false, "high_protein": false, "high_fiber": false,
+ "kidney_disease": false, "heart_failure": false,
+ "recent_intake_l_per_day": 1.4, "urine_color": 4}
+```
+
+Only `weight_kg` and `age_years` are required. Returns `drinking_water_l`,
+`total_water_l`, `range_l`, `components[]` (each with its basis), `assumptions`,
+`cautions`, `adherence`, `references`, `status` (`ok` or `consult_clinician`).
+
+### `POST /v1/water/log` - `{"ml": 500, "day": "2026-12-07"}`
+### `GET /v1/water/today?day=` - consumed, recent average, target, progress
+### `POST /water/predict` (legacy) - keeps `predicted_plain_water_intake_liters_day`
+
+---
+
+## Chat
+
+### `POST /v1/chat`
+
+```json
+{"message": "الكشري كام سعرة؟", "lang": null,
+ "profile": {"weight_kg": 82, "age_years": 22, "sex": "male"},
+ "include_log_context": true}
+```
+
+Returns `reply`, `lang`, `intent` (`water`, `dish_calories`, `dish_info`, `plan`,
+`swap`, `progress`, `general`, `greeting`, `safety_referral`), `engine`
+(`grounded`, `safety`, `llm:<model>`), `sources`, `grounding`, `cautions`,
+`disclaimers`, `blocked`.
+
+`profile` is optional but a water question needs it to return a personal number.
+
+### `GET /v1/chat/topics`
+
+---
+
+## Planning
+
+### `POST /v1/plan/targets`
+`weight_kg`, `height_cm`, `age_years`, `sex`, `activity_level`
+(`sedentary|light|moderate|active|very_active`), `goal` (`lose|maintain|gain`).
+
+### `POST /v1/plan/weekly`
+Same fields plus `days` (1-14), `pattern` (`standard|ramadan`), `vegetarian`,
+`avoid_fried`, `no_dairy`, `dislikes[]`, `budget`, `seed`.
+
+Returns `days[].meals[].items[]` with grams and macros per item, `days[].totals`,
+`summary`, `grocery_list`, `constraints`, `notes`.
+
+### `POST /v1/swaps` - `{"dish_id": "taameya"}` or `{"query": "طعمية"}`
+
+---
+
+## Log and progress
+
+### `POST /v1/log/meal` - `{"dish_id": "koshari", "grams": 450, "day": null, "source": "photo"}`
+### `GET /v1/log/day?day=`
+### `POST /v1/log/weight` - `{"kg": 83.2, "day": "2026-12-07"}`
+### `POST /v1/log/insights` - targets fields + `days`; returns averages, flags (AR/EN), top dishes
+### `POST /v1/progress/forecast` - `{"tdee_kcal": 2800, "avg_intake_kcal": 2300, "goal_weight_kg": 78, "horizon_weeks": 4}`
+
+The forecast needs at least 4 weigh-ins and returns `insufficient_data` before that,
+on purpose.
+
+---
+
+## Meta
+
+`GET /health` - status, food backend availability, catalog size, database path.
+`GET /v1/meta/models` - active models, references, catalog size, disclaimer.

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.sqlite3
+*.db
+.pytest_cache/
+.ruff_cache/
+models/*.pt
+models/*.tflite
+models/*.onnx
+data/user_data/
+.DS_Store

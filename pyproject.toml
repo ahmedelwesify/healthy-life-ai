@@ -1,0 +1,13 @@
+[project]
+name = "healthy-life-ai"
+version = "0.1.0"
+description = "AI service for Healthy Life: food recognition, hydration model, nutrition chatbot, meal planning, progress forecasting."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"

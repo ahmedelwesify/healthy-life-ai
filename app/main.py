@@ -1,0 +1,61 @@
+"""Healthy Life AI service.
+
+Run with:  uvicorn app.main:app --reload --port 8000
+Docs:      http://127.0.0.1:8000/docs
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import __version__
+from app.routers import chat, food, log, meta, plan, water
+from app.settings import get_settings
+from app.tracking.store import Store
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    logging.basicConfig(level=settings.log_level, format="%(levelname)s %(name)s: %(message)s")
+    app.state.settings = settings
+    app.state.store = Store(settings.db_path)
+    logger.info("healthy-life-ai %s ready (food backend=%s)", __version__, settings.food_backend)
+    yield
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="Healthy Life AI",
+        version=__version__,
+        description=(
+            "Food recognition with macros and portion estimates, a hydration model with published references, "
+            "a bilingual nutrition chatbot, a weekly meal planner, healthier swaps and progress forecasting. "
+            "Egyptian dish catalog, Arabic and English."
+        ),
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["*"],
+    )
+    for module in (meta, food, water, chat, plan, log):
+        app.include_router(module.router)
+    # Also set state here, not only in lifespan, so the app works under a plain
+    # TestClient(app) and any ASGI host that does not run lifespan events.
+    app.state.settings = settings
+    app.state.store = Store(settings.db_path)
+    return app
+
+
+app = create_app()

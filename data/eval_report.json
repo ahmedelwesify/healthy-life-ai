@@ -1,0 +1,266 @@
+{
+  "backend": {
+    "backend": "clip",
+    "model_id": "openai/clip-vit-base-patch32",
+    "labels": 40,
+    "method": "zero-shot image-text matching, no training data"
+  },
+  "images": 10,
+  "top1_accuracy": 0.9,
+  "top3_accuracy": 0.9,
+  "expected_calibration_error": 0.347,
+  "per_class": {
+    "__reject__": {
+      "n": 2,
+      "recall": 0.5,
+      "confusions": {
+        "ful_medames": 1,
+        "__reject__": 1
+      }
+    },
+    "burger": {
+      "n": 1,
+      "recall": 1.0,
+      "confusions": {
+        "burger": 1
+      }
+    },
+    "ful_medames": {
+      "n": 2,
+      "recall": 1.0,
+      "confusions": {
+        "ful_medames": 2
+      }
+    },
+    "koshari": {
+      "n": 2,
+      "recall": 1.0,
+      "confusions": {
+        "koshari": 2
+      }
+    },
+    "kunafa": {
+      "n": 1,
+      "recall": 1.0,
+      "confusions": {
+        "kunafa": 1
+      }
+    },
+    "molokhia": {
+      "n": 1,
+      "recall": 1.0,
+      "confusions": {
+        "molokhia": 1
+      }
+    },
+    "pizza": {
+      "n": 1,
+      "recall": 1.0,
+      "confusions": {
+        "pizza": 1
+      }
+    }
+  },
+  "results": [
+    {
+      "filename": "koshari1.jpg",
+      "truth": "koshari",
+      "predicted": "koshari",
+      "confidence": 0.1889,
+      "top_k": [
+        {
+          "dish_id": "koshari",
+          "score": 0.1889
+        },
+        {
+          "dish_id": "fruit_salad",
+          "score": 0.1444
+        },
+        {
+          "dish_id": "yogurt",
+          "score": 0.1024
+        }
+      ]
+    },
+    {
+      "filename": "koshari2.jpg",
+      "truth": "koshari",
+      "predicted": "koshari",
+      "confidence": 0.798,
+      "top_k": [
+        {
+          "dish_id": "koshari",
+          "score": 0.798
+        },
+        {
+          "dish_id": "fattah",
+          "score": 0.0368
+        },
+        {
+          "dish_id": "molokhia",
+          "score": 0.0299
+        }
+      ]
+    },
+    {
+      "filename": "ful1.jpg",
+      "truth": "ful_medames",
+      "predicted": "ful_medames",
+      "confidence": 0.8275,
+      "top_k": [
+        {
+          "dish_id": "ful_medames",
+          "score": 0.8275
+        },
+        {
+          "dish_id": "kebda",
+          "score": 0.0434
+        },
+        {
+          "dish_id": "taameya",
+          "score": 0.0299
+        }
+      ]
+    },
+    {
+      "filename": "ful2.jpg",
+      "truth": "ful_medames",
+      "predicted": "ful_medames",
+      "confidence": 0.5662,
+      "top_k": [
+        {
+          "dish_id": "ful_medames",
+          "score": 0.5662
+        },
+        {
+          "dish_id": "molokhia",
+          "score": 0.1562
+        },
+        {
+          "dish_id": "koshari",
+          "score": 0.0723
+        }
+      ]
+    },
+    {
+      "filename": "molokhia1.jpg",
+      "truth": "molokhia",
+      "predicted": "molokhia",
+      "confidence": 0.6512,
+      "top_k": [
+        {
+          "dish_id": "molokhia",
+          "score": 0.6512
+        },
+        {
+          "dish_id": "besara",
+          "score": 0.1187
+        },
+        {
+          "dish_id": "waraq_enab",
+          "score": 0.0937
+        }
+      ]
+    },
+    {
+      "filename": "kunafa1.jpg",
+      "truth": "kunafa",
+      "predicted": "kunafa",
+      "confidence": 0.712,
+      "top_k": [
+        {
+          "dish_id": "kunafa",
+          "score": 0.712
+        },
+        {
+          "dish_id": "molokhia",
+          "score": 0.0617
+        },
+        {
+          "dish_id": "basbousa",
+          "score": 0.044
+        }
+      ]
+    },
+    {
+      "filename": "pizza1.jpg",
+      "truth": "pizza",
+      "predicted": "pizza",
+      "confidence": 0.6474,
+      "top_k": [
+        {
+          "dish_id": "pizza",
+          "score": 0.6474
+        },
+        {
+          "dish_id": "grilled_chicken",
+          "score": 0.0705
+        },
+        {
+          "dish_id": "fattah",
+          "score": 0.0382
+        }
+      ]
+    },
+    {
+      "filename": "burger1.jpg",
+      "truth": "burger",
+      "predicted": "burger",
+      "confidence": 0.8817,
+      "top_k": [
+        {
+          "dish_id": "burger",
+          "score": 0.8817
+        },
+        {
+          "dish_id": "fries",
+          "score": 0.0192
+        },
+        {
+          "dish_id": "white_cheese",
+          "score": 0.0139
+        }
+      ]
+    },
+    {
+      "filename": "nonfood_cat.jpg",
+      "truth": "__reject__",
+      "predicted": "ful_medames",
+      "confidence": 0.2445,
+      "top_k": [
+        {
+          "dish_id": "ful_medames",
+          "score": 0.2445
+        },
+        {
+          "dish_id": "bamia",
+          "score": 0.1373
+        },
+        {
+          "dish_id": "green_salad",
+          "score": 0.0676
+        }
+      ]
+    },
+    {
+      "filename": "nonfood_room.jpg",
+      "truth": "__reject__",
+      "predicted": "__reject__",
+      "confidence": 0.4988,
+      "top_k": [
+        {
+          "dish_id": "__reject__",
+          "score": 0.4988
+        },
+        {
+          "dish_id": "tea_sugar",
+          "score": 0.1059
+        },
+        {
+          "dish_id": "grilled_chicken",
+          "score": 0.042
+        }
+      ]
+    }
+  ]
+}

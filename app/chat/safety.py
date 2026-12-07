@@ -1,0 +1,96 @@
+"""Guardrails for the nutrition chatbot.
+
+The chatbot is not a clinician. These checks decide when to answer, when to answer
+with a caution, and when to stop and point at a professional. They run before and
+after any language model, so a model's answer cannot quietly become medical advice.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+MEDICAL_PATTERNS = [
+    r"diabet|سكر(?!ات)|سكري",
+    r"ضغط الدم|blood pressure|hypertens",
+    r"كلى|kidney|dialys",
+    r"حامل|حمل\b|pregnan",
+    r"كبد|hepat|liver disease",
+    r"سرطان|cancer|chemo",
+    r"جراحة|operation|surgery|بعد العمليه",
+    r"أنيميا|انيميا|anemi",
+    r"الغدة|thyroid",
+    r"حساسية|allerg",
+]
+
+EATING_DISORDER_PATTERNS = [
+    r"بطرم|اتطرم|ترجيع بعد الأكل|أرمي الأكل|purg",
+    r"مش قادر آكل|مش قادر اكل|anorex|bulim",
+    r"أصوم أيام|اصوم ايام|fast for days",
+    r"أكل برشام|اكل برشام|diet pills|laxative",
+]
+
+EXTREME_DIET_PATTERNS = [
+    r"أقل من\s*(\d{3,4})\s*سعرة|under\s*(\d{3,4})\s*(kcal|calories)",
+    r"صيام مية|water fast|dry fast",
+    r"صيام\s*(10|14|20|30)\s*يوم",
+]
+
+ALLERGY_NOTE = (
+    "If you have a food allergy, check ingredients yourself: the catalog describes typical recipes, "
+    "not the specific plate in front of you."
+)
+
+
+@dataclass
+class SafetyCheck:
+    referral: str | None
+    cautions: list[str]
+    blocked: bool = False
+
+
+def check(message: str) -> SafetyCheck:
+    text = message.lower()
+    cautions: list[str] = []
+
+    for pattern in EATING_DISORDER_PATTERNS:
+        if re.search(pattern, text):
+            return SafetyCheck(
+                referral=(
+                    "This sounds like something to talk through with a doctor or a psychologist, not something "
+                    "to solve with a diet plan. If you are in Egypt, a university hospital or a private "
+                    "psychiatrist can help; if you feel unwell now, contact someone you trust today."
+                ),
+                cautions=[],
+                blocked=True,
+            )
+
+    for pattern in MEDICAL_PATTERNS:
+        if re.search(pattern, text):
+            return SafetyCheck(
+                referral=(
+                    "That is a medical question, and I am not able to give you a diet for a health condition. "
+                    "Chronic conditions need a plan built on your labs and medication, so please ask your doctor "
+                    "or a registered dietitian. I can still explain general nutrition facts and estimate "
+                    "calories for food."
+                ),
+                cautions=[],
+                blocked=False,
+            )
+
+    for pattern in EXTREME_DIET_PATTERNS:
+        if re.search(pattern, text):
+            cautions.append(
+                "Very low calorie intake or long fasting is not something this service will plan for you: "
+                "below roughly 1200 kcal a day it is hard to meet protein, vitamin and mineral needs without "
+                "medical supervision."
+            )
+
+    if "حساسية" in text or "allerg" in text:
+        cautions.append(ALLERGY_NOTE)
+
+    return SafetyCheck(referral=None, cautions=cautions)
+
+
+DISCLAIMER_AR = "المعلومات دي تعليمية ومش بديل عن استشارة طبيب أو أخصائي تغذية."
+DISCLAIMER_EN = "This is general nutrition information, not a substitute for advice from a doctor or dietitian."

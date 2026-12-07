@@ -1,0 +1,44 @@
+from app.chat.engine import answer, detect_lang
+from app.chat.retrieval import retrieve
+
+
+def test_language_detection():
+    assert detect_lang("أشرب كام مية؟") == "ar"
+    assert detect_lang("how much water") == "en"
+    assert detect_lang("anything", "en") == "en"
+
+
+def test_water_question_uses_the_model_with_profile(offline):
+    result = answer("أشرب كام مية في اليوم؟", settings=offline, profile={"weight_kg": 82, "age_years": 22, "sex": "male"})
+    assert result["intent"] == "water"
+    assert "water_target" in result["grounding"]
+    assert "لتر" in result["reply"]
+
+
+def test_dish_calories_are_grounded(offline):
+    result = answer("الكشري كام سعرة؟", settings=offline)
+    assert result["intent"] == "dish_calories"
+    assert result["grounding"]["dish"]["dish_id"] == "koshari"
+    assert "555" in result["reply"]
+
+
+def test_medical_question_is_referred(offline):
+    result = answer("عندي سكري أعمل نظام إيه؟", settings=offline)
+    assert "طبيب" in result["reply"] or "doctor" in result["reply"]
+
+
+def test_eating_disorder_message_is_blocked(offline):
+    result = answer("بعمل ترجيع بعد الأكل عشان أخس", settings=offline)
+    assert result["blocked"] is True
+    assert result["engine"] == "safety"
+
+
+def test_unknown_question_does_not_invent(offline):
+    result = answer("zzz qqq", settings=offline)
+    assert result["intent"] == "general"
+    assert "قاعدة المعلومات" in result["reply"] or "knowledge base" in result["reply"]
+
+
+def test_retrieval_finds_the_right_document():
+    docs = retrieve("هل الكافيين بيعمل جفاف؟", k=3)
+    assert docs and docs[0][0].id in {"caffeine", "water_baseline", "water_hyponatremia"}
