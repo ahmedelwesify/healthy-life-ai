@@ -141,6 +141,30 @@ on purpose.
 
 ---
 
+## Voice logging
+
+### `GET /v1/voice/status`
+`{"backend": "none|faster_whisper|transformers", "model": "...", "available": bool, "hint": "..."}`
+
+### `POST /v1/log/voice` (multipart)
+`audio` (wav/mp3/ogg/webm, max 10 MB), `day`, `dry_run`.
+
+```json
+{
+  "transcription": {"text": "اكلت نص طبق كشري", "backend": "faster_whisper", "model": "small", "language": "ar"},
+  "parsed": {"action": "meal", "dish_id": "koshari", "grams": 250, "ml": null,
+             "quantity_source": "spoken", "confidence": 0.85,
+             "needs_clarification": false, "message_ar": "...", "message_en": "..."},
+  "logged": {"type": "meal", "entry": {"...": "..."}, "day_totals": {"...": "..."}}
+}
+```
+
+`dry_run=true` returns `logged: null`, so the app can show "I heard ... - confirm?" before
+writing. With no speech-to-text configured the route returns 503 and names the variable.
+
+### `POST /v1/voice/parse` - `{"text": "شربت نص لتر"}`
+The parser alone; same output as `parsed` above.
+
 ## Meta
 
 `GET /health` - status, food backend availability, catalog size, database path.

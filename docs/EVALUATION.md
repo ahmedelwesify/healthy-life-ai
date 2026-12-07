@@ -98,7 +98,55 @@ stands in for CLIP):
 - tracking: forecast refuses fewer than four weigh-ins and reports a negative rate when
   the trend is down.
 
-## 4. Not measured (and why)
+## 4. Voice logging (Arabic)
+
+Two separate things are measured: does the speech-to-text work on real Arabic audio, and
+does the parser turn a transcript into the right log entry.
+
+### Speech to text, real audio
+
+`faster-whisper` with the `base` model, two Arabic clips from Wikimedia Commons:
+
+| clip | duration | transcript | correct |
+|---|---|---|---|
+| `2021 FIFA Arab Cup-ar.ogg` | 4.2 s | كأس العرب الفين وواحد وعشرون | yes |
+| `Ar-Aalam.oga` | 1.1 s | حالم | yes |
+
+The pipeline (upload -> temp file -> transcription -> parse -> log) works end to end on
+real human Arabic audio. `base` is the smallest usable model; `small` is the floor for
+Egyptian colloquial speech, set with `HLAI_ASR_MODEL`.
+
+### Parser, 34 utterances written the way Whisper outputs them
+
+No diacritics, hamza often dropped, alef maqsura for final ya, no punctuation - the shape
+the text arrives in after transcription.
+
+**33/34 = 97%** correct action and dish.
+
+| utterance | result |
+|---|---|
+| اكلت طبق كشري / اكلت نص طبق كشري / اكلت طبقين كشري | koshari, 500 / 250 / 900 g |
+| كلت ساندوتش فول | ful_medames, 210 g |
+| اكلت فول وطعمية | ful_medames (the dish named first wins) |
+| اكلت مكرونة بشاميل | macarona_bechamel, not plain pasta |
+| شربت نص لتر / شربت لتر مية / شربت كوبايتين / شربت ٥٠٠ مل | 500 / 1000 / 500 / 500 ml |
+| شربت قزازة / شربت كوباية مية | 600 / 250 ml |
+| كأس العرب الفين وواحد وعشرون / حالم / النهاردة يوم جميل | unknown, asks again - does not invent a meal |
+
+The one miss: **اكلت سلطة** lands on fruit salad instead of green salad. A bare "سلطة" is
+genuinely ambiguous and the catalog has both. This is what `dry_run` is for: the app shows
+what it heard and the user corrects it in one tap.
+
+### What this does not prove
+
+No Egyptian-Arabic recordings of food sentences were available here (no Arabic
+text-to-speech in this environment, and the team has no audio dataset yet). The numbers
+above are parser accuracy on realistic transcripts, not end-to-end accuracy on Egyptian
+speech. That needs 20-30 recorded utterances from the team, each through
+`POST /v1/log/voice?dry_run=true`, compared against what was said. Until then, do not
+quote an end-to-end voice accuracy in the report.
+
+## 5. Not measured (and why)
 
 - **Absolute calorie accuracy.** The catalog is reference values; there is no
   bomb-calorimetry ground truth for an Egyptian plate. The honest claim is "consistent

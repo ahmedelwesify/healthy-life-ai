@@ -26,6 +26,7 @@ Arabic and English throughout: dish names, chatbot answers, water messages, plan
 | Food log | `POST /v1/log/meal`, `GET /v1/log/day` | SQLite, per-portion macros. |
 | Insights | `POST /v1/log/insights` | Averages vs targets, rule-based flags in AR and EN, top dishes, logging consistency. |
 | Progress forecast | `POST /v1/progress/forecast` | EWMA trend + least-squares slope with a 95% band, plus an energy-balance scenario. |
+| Voice logging (Arabic) | `POST /v1/log/voice` | Speech to text (optional Whisper), then an Egyptian-Arabic parser that turns "اكلت نص طبق كشري" into a logged meal and "شربت نص لتر" into logged water. |
 
 Full request/response reference: [`docs/API.md`](docs/API.md).
 Model cards and limits: [`docs/MODEL_CARDS.md`](docs/MODEL_CARDS.md).
@@ -128,7 +129,7 @@ app/
   routers/           one router per area, all endpoints
 scripts/             evaluate_food.py, train_food_classifier.py
 tests/               33 tests, stub backend, no downloads
-docs/                API, model cards, evaluation
+docs/                API, model cards, evaluation, Arabic demo walkthrough
 data/eval_images/    small sanity image set used for the numbers in docs
 ```
 
@@ -142,6 +143,26 @@ data/eval_images/    small sanity image set used for the numbers in docs
   low-confidence guess, never silently mapped to the nearest dish.
 - Portion size from an image is coarse by construction.
 - Nothing here is medical advice, and the service says so in its own responses.
+
+## Demo
+
+`docs/DEMO_AR.md` is a five-minute Arabic walkthrough for a live presentation: the order
+to run things, what to say for each step, and what to do when a step fails in front of an
+audience.
+
+## Voice logging setup
+
+Off by default, so the service runs with no audio dependencies:
+
+```bash
+pip install faster-whisper            # or use transformers (already needed for CLIP)
+export HLAI_ASR_BACKEND=faster_whisper
+export HLAI_ASR_MODEL=small           # tiny proves the pipeline, small is the usable floor for Arabic
+```
+
+`GET /v1/voice/status` reports whether it is ready, and `POST /v1/log/voice` returns a 503
+naming the variable when it is not. `POST /v1/voice/parse` runs the same parser on text,
+which is both the test surface and the app's typed fallback.
 
 ## Credits
 

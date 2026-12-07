@@ -165,10 +165,28 @@ def parse_water(text: str) -> ParsedLog | None:
 
 def parse_meal(text: str) -> ParsedLog | None:
     normalized = normalize(text)
-    scored = [(score, dish) for score, dish in search_scored(normalized, limit=3) if score >= 2.0]
+    scored = [(score, dish) for score, dish in search_scored(normalized, limit=4) if score >= 2.0]
     if not scored:
         return None
+
+    # When two dishes are named ("فول وطعمية"), the one spoken first is usually the
+    # main item, so position in the sentence breaks the tie.
+    def _position(item):
+        _, candidate = item
+        positions = []
+        for name in (candidate.name_ar, candidate.name_en):
+            index = normalized.find(normalize(name))
+            if index >= 0:
+                positions.append(index)
+            for token in normalize(name).split():
+                token_index = normalized.find(token)
+                if len(token) > 2 and token_index >= 0:
+                    positions.append(token_index)
+        return min(positions) if positions else 10_000
+
+    scored.sort(key=lambda item: (-item[0], _position(item)))
     score, dish = scored[0]
+
 
     multiplier = 1.0
     source = "default"
