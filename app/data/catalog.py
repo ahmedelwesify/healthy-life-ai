@@ -101,8 +101,19 @@ def all_dishes() -> dict[str, Dish]:
     return _load()
 
 
+# Ids the earlier nine-dish service used for dishes that are in this catalog under
+# another id. The Angular app still ships a few of them in its correction list, so
+# they resolve here instead of failing with a 422; every response still carries the
+# canonical catalog id.
+LEGACY_DISH_IDS: dict[str, str] = {"fattah_beef": "fattah"}
+
+
 def get_dish(dish_id: str) -> Dish | None:
-    return all_dishes().get(dish_id)
+    dishes = all_dishes()
+    dish = dishes.get(dish_id)
+    if dish is None and dish_id:
+        dish = dishes.get(LEGACY_DISH_IDS.get(dish_id, ""))
+    return dish
 
 
 def by_category(category: str) -> list[Dish]:

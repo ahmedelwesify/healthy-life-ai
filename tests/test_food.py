@@ -36,6 +36,14 @@ def test_plate_scale_portion():
     assert result["portion"]["confidence"] == "low"
 
 
+def test_legacy_dish_id_resolves_to_the_catalog_dish():
+    # The Angular app still sends the earlier service's id for this dish.
+    assert get_dish("fattah_beef") is get_dish("fattah")
+    result = analyze(Image.new("RGB", (64, 64)), Settings(food_backend="stub"), dish_id_override="fattah_beef")
+    assert result["status"] == "corrected"
+    assert result["dish"]["dish_id"] == "fattah"
+
+
 def test_unknown_dish_raises():
     with pytest.raises(KeyError):
         analyze(Image.new("RGB", (64, 64)), Settings(food_backend="stub"), dish_id_override="nope")

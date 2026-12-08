@@ -17,6 +17,28 @@ def test_food_analyze_and_compat(client, image_bytes):
     legacy_body = legacy.json()
     assert legacy_body["estimated_calories_kcal"] > 0
     assert "top_suggestions" in legacy_body and "nutrition" in legacy_body
+    # Each suggestion carries the catalog id, so a correction chip never has to
+    # guess an id from the English name.
+    assert all(suggestion.get("dish_id") for suggestion in legacy_body["top_suggestions"])
+
+    # A legacy id from the earlier nine-dish service is accepted, not a 422.
+    legacy_override = client.post(
+        "/food/predict",
+        files={"image": ("meal.jpg", image_bytes(), "image/jpeg")},
+        data={"dish_id_override": "fattah_beef"},
+    )
+    assert legacy_override.status_code == 200
+    assert legacy_override.json()["dish_id"] == "fattah"
+
+
+def test_cors_allows_the_deployed_frontend(client):
+    origin = "https://healthylifefe2026.z1.web.core.windows.net"
+    response = client.options(
+        "/food/predict",
+        headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
 
 
 def test_bad_image_is_rejected(client):

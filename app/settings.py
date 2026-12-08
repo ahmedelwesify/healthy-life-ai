@@ -42,7 +42,11 @@ class Settings:
         default_factory=lambda: tuple(
             item.strip()
             for item in _str(
-                "HLAI_CORS_ORIGINS", "http://localhost:3000,http://localhost:4200,http://localhost:5173"
+                "HLAI_CORS_ORIGINS",
+                # The deployed Angular site first, then the local dev ports, so the
+                # browser is allowed out of the box in both places.
+                "https://healthylifefe2026.z1.web.core.windows.net,"
+                "http://localhost:3000,http://localhost:4200,http://localhost:5173",
             ).split(",")
             if item.strip()
         )

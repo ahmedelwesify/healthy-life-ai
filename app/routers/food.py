@@ -146,7 +146,11 @@ async def food_predict_compat(
         "calorie_source_url": dish.source_url,
         "recipe_note": f"basis: {dish.basis}",
         "top_suggestions": [
-            {"dish": candidate["name_en"], "confidence": candidate["confidence"]}
+            {
+                "dish": candidate["name_en"],
+                "dish_id": candidate["dish_id"],
+                "confidence": candidate["confidence"],
+            }
             for candidate in result["candidates"]
         ],
         "estimate_limit": result["disclaimer"],
