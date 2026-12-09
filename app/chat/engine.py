@@ -26,7 +26,14 @@ from app.water.model import compute as compute_water
 
 ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 
-WATER_RE = re.compile(r"\bمي(ة|اه)\b|\bماء\b|\bأشرب\b|\bاشرب\b|\bسوائل\b|\bwater\b|hydrat|\bdrink", re.I)
+WATER_RE = re.compile(r"\bماء\b|\bأشرب\b|\bاشرب\b|\bشربت\b|\bبشرب\b|\bسوائل\b|\bwater\b|hydrat|\bdrink", re.I)
+# "مية" is Egyptian for both "water" and "a hundred" (مية جرام = 100 g), so it only
+# counts as water next to a drink verb or a liquid unit.
+MIYA_RE = re.compile(r"\bمي(ة|اه)\b", re.I)
+DRINK_CONTEXT_RE = re.compile(
+    r"شرب|أشرب|اشرب|بشرب|كوباية|كوبايه|كوب\b|لتر|ازازة|قزازة|بريزة|\bمج\b|glass|cup|drank|drink",
+    re.I,
+)
 PLAN_RE = re.compile(r"خط(ة|ه)|نظام\s*غذائ|وجبات|meal\s*plan|diet\s*plan|أكل\s*الأسبوع|اكل الاسبوع", re.I)
 PROGRESS_RE = re.compile(r"تقدمي|وزني|نزلت|خسيت|زودت|progress|my weight|plateau|ثبات", re.I)
 SWAP_RE = re.compile(r"بديل|أحسن من|احسن من|swap|healthier|أخف من|اخف من", re.I)
@@ -44,10 +51,16 @@ def detect_lang(text: str, requested: str | None = None) -> str:
     return "ar" if arabic >= latin * 0.5 else "en"
 
 
+def _mentions_water(message: str) -> bool:
+    if WATER_RE.search(message):
+        return True
+    return bool(MIYA_RE.search(message) and DRINK_CONTEXT_RE.search(message))
+
+
 def _intent(message: str) -> str:
     if GREETING_RE.search(message.strip()):
         return "greeting"
-    if WATER_RE.search(message):
+    if _mentions_water(message):
         return "water"
     if PLAN_RE.search(message):
         return "plan"
@@ -219,13 +232,13 @@ def _grounded_answer(
         if lang == "ar":
             return (
                 f"سجلت النهاردة {today.get('kcal', 0):.0f} سعرة، بروتين {today.get('protein_g', 0):.0f} جرام. "
-                "لو عايز توقع للوزن، استخدم endpoint التوقع بعد ما تسجل الوزن أسبوعين.",
+                "لو عايز توقع للوزن، سجل وزنك كل يوم لمدة أسبوعين وأنا أحسبلك الاتجاه.",
                 grounding,
                 [],
             )
         return (
             f"Today you logged {today.get('kcal', 0):.0f} kcal and {today.get('protein_g', 0):.0f} g protein. "
-            "For a weight forecast, use the progress endpoint once you have two weeks of weigh-ins.",
+            "For a weight forecast, log your weight daily for about two weeks and I will work out the trend.",
             grounding,
             [],
         )
@@ -234,13 +247,13 @@ def _grounded_answer(
         if lang == "ar":
             return (
                 "أقدر أعملك خطة أسبوع من الأكل المصري على مقاس سعراتك. ابعتلي وزنك وطولك وسنك وجنسك، "
-                "وهل عايز تخس ولا تحافظ ولا تزود، وأنا أطلعلك الخطة من endpoint التخطيط.",
+                "وهل عايز تخس ولا تحافظ ولا تزود، وأنا أطلعلك الخطة.",
                 {},
                 [],
             )
         return (
             "I can build a week of Egyptian meals sized to your calories. Send weight, height, age, sex and "
-            "whether you want to lose, maintain or gain, and I will generate it from the planning endpoint.",
+            "whether you want to lose, maintain or gain, and I will build the week for you.",
             {},
             [],
         )
@@ -250,8 +263,6 @@ def _grounded_answer(
         doc, score = docs[0]
         grounding["knowledge"] = {"id": doc.id, "score": score}
         text = doc.answer(lang)
-        if len(docs) > 1 and score < 2.0:
-            text += " " + docs[1][0].answer(lang)
         return text, grounding, list(doc.sources)
 
     if lang == "ar":

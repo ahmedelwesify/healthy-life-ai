@@ -107,7 +107,11 @@ class Transcriber:
                 result = model(path, generate_kwargs={"language": self.language})
                 text = (result.get("text") or "").strip()
                 duration = None
-        except Exception as error:  # a bad clip is the caller's problem, not a server fault
+        except (OSError, ValueError, RuntimeError, IndexError, KeyError) as error:
+            # A clip the decoder cannot read is the caller's problem. Anything else
+            # (a crash inside the model, a missing file) must stay a server fault, so
+            # the except list stays narrow and the cause is logged.
+            log.warning("audio decode failed (%s): %s", type(error).__name__, error)
             raise AudioUnreadable(
                 "That clip could not be decoded as audio. Send wav, mp3, m4a, ogg or webm."
             ) from error

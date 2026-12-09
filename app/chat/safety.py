@@ -11,13 +11,14 @@ import re
 from dataclasses import dataclass
 
 MEDICAL_PATTERNS = [
-    r"diabet|سكر(?!ات)|سكري",
+    # "سكر" on its own means sugar, so only the illness forms count.
+    r"diabet|مرض\s*السكر|سكري(?!ات)",
     r"ضغط الدم|blood pressure|hypertens",
     r"كلى|kidney|dialys",
     r"حامل|حمل\b|pregnan",
     r"كبد|hepat|liver disease",
     r"سرطان|cancer|chemo",
-    r"جراحة|operation|surgery|بعد العمليه",
+    r"جراحة|surgery|عملية\s*جراحية|بعد العمليه",
     r"أنيميا|انيميا|anemi",
     r"الغدة|thyroid",
     r"حساسية|allerg",

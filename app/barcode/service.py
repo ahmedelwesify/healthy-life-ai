@@ -55,9 +55,13 @@ def _cache_get(settings: Settings, barcode: str) -> tuple[dict | None, str | Non
         return None, None
     fetched_at, payload = row
     try:
-        age_days = (datetime.now(timezone.utc) - datetime.fromisoformat(fetched_at)).total_seconds() / 86400.0
+        fetched = datetime.fromisoformat(fetched_at)
     except ValueError:
-        age_days = settings.barcode_cache_ttl_days + 1
+        return None, None
+    if fetched.tzinfo is None:
+        # A row written by an older build may carry a naive timestamp; it was UTC.
+        fetched = fetched.replace(tzinfo=timezone.utc)
+    age_days = (datetime.now(timezone.utc) - fetched).total_seconds() / 86400.0
     if age_days > settings.barcode_cache_ttl_days:
         return None, None
     try:

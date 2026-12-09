@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from functools import partial
+
+import anyio
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.data.catalog import all_dishes, get_dish, search
@@ -27,14 +30,19 @@ async def analyze_food(
 ):
     photo = await load_image(image)
     try:
-        return analyze(
-            photo,
-            request.app.state.settings,
-            dish_id_override=dish_id,
-            grams=grams,
-            portion_multiplier=portion_multiplier,
-            plate_diameter_cm=plate_diameter_cm,
-            top_k=top_k,
+        # CLIP on CPU takes seconds. Run it off the event loop so the other
+        # endpoints keep answering while one photo is being recognised.
+        return await anyio.to_thread.run_sync(
+            partial(
+                analyze,
+                photo,
+                request.app.state.settings,
+                dish_id_override=dish_id,
+                grams=grams,
+                portion_multiplier=portion_multiplier,
+                plate_diameter_cm=plate_diameter_cm,
+                top_k=top_k,
+            )
         )
     except KeyError as error:
         raise HTTPException(status_code=422, detail=f"Unknown dish_id: {error.args[0]}") from error
@@ -53,7 +61,7 @@ async def recognize_food(
     photo = await load_image(image)
     try:
         backend = get_backend(request.app.state.settings)
-        predictions = backend.predict(photo, top_k=top_k)
+        predictions = await anyio.to_thread.run_sync(partial(backend.predict, photo, top_k=top_k))
     except BackendUnavailable as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 
@@ -116,12 +124,15 @@ async def food_predict_compat(
 
     photo = await load_image(image)
     try:
-        result = analyze(
-            photo,
-            request.app.state.settings,
-            dish_id_override=dish_id_override,
-            portion_multiplier=portion_multiplier,
-            top_k=3,
+        result = await anyio.to_thread.run_sync(
+            partial(
+                analyze,
+                photo,
+                request.app.state.settings,
+                dish_id_override=dish_id_override,
+                portion_multiplier=portion_multiplier,
+                top_k=3,
+            )
         )
     except KeyError as error:
         raise HTTPException(status_code=422, detail=f"Unknown dish_id_override: {error.args[0]}") from error
