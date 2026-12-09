@@ -222,3 +222,134 @@ Response fields mirror `/v1/food/analyze` where it makes sense: `status`, `produ
 declares one, otherwise `assumed_100g`. Missing macros are scored as zero and named in
 `warnings`; they are never filled in from a similar product. Successful lookups are cached
 for 30 days (`HLAI_BARCODE_CACHE`, `HLAI_BARCODE_CACHE_TTL_DAYS`).
+
+---
+
+## Lab results
+
+### `POST /v1/labs/read` (multipart)
+
+| field | type | notes |
+|---|---|---|
+| `file` | file | PDF, JPG, PNG or WebP, max 12 MB |
+| `text` | string | the report's lines typed in; used when there is no file, and as the fallback when a photo cannot be read |
+| `lang` | string | `ar` (default) or `en` |
+| `sex` | string | `male` or `female`, picks the reference range for the sex-specific markers |
+
+### `POST /v1/labs/read-text` (JSON)
+
+`{"text": "...", "lang": "ar", "sex": "male"}`. Same body as above, no upload.
+
+Where the numbers come from: a PDF's text layer (`pypdf`), a photo through a
+configured vision model (`HLAI_LLM_*`), or typed text. The value, unit and range
+are parsed by `app/labs/parser.py`; a language model is never asked for a number.
+31 markers are known (CBC, glucose, HbA1c, kidney, liver, lipids, thyroid,
+vitamin D and B12, ferritin, uric acid, CRP, ESR and more). The report's own
+printed range wins over the built-in one, and an alternate unit (mmol/L glucose,
+µmol/L creatinine) is converted before comparing.
+
+Response (abridged):
+
+```json
+{
+  "status": "ok | needs_text | empty",
+  "source": "pdf | image | text",
+  "read_count": 7,
+  "out_of_range_count": 3,
+  "out_of_range": ["hemoglobin", "glucose_fasting", "vitamin_d"],
+  "values": [{
+    "id": "hemoglobin", "name_en": "Hemoglobin", "name_ar": "الهيموجلوبين",
+    "value": 11.2, "unit": "g/dL", "range_text": "13 - 17",
+    "status": "low", "label_en": "below the usual range", "label_ar": "أقل من المدى",
+    "explanation_en": "...", "explanation_ar": "...", "range_from_report": true
+  }],
+  "summary_ar": "قرينا 7 قيم من التحليل. ...",
+  "summary_en": "We read 7 values from the report. ...",
+  "not_medical_advice": true,
+  "disclaimer_ar": "...", "disclaimer_en": "...",
+  "next_steps_ar": "...", "next_steps_en": "..."
+}
+```
+
+`needs_text` means the upload had no readable text (a photo with no OCR
+configured): the app then shows the box to type the values, and the typed values
+go through the same parser.
+
+## Vitals
+
+### `POST /v1/vitals/analyze` (JSON)
+
+```json
+{
+  "lang": "ar",
+  "height_cm": 178,
+  "goal": "lose",
+  "readings": [
+    {"kind": "blood_pressure", "date": "2026-11-01", "systolic": 146, "diastolic": 92},
+    {"kind": "blood_sugar", "date": "2026-11-10", "value": 112, "context": "fasting"},
+    {"kind": "weight", "date": "2026-11-01", "value": 86.4}
+  ]
+}
+```
+
+`context` for blood sugar is `fasting`, `after_meal` or `random`. Up to 400
+readings; invalid rows are counted in `skipped`, never guessed at.
+
+The read is arithmetic, not a model: a least-squares slope per week (1.5 mmHg,
+2 mg/dL and 0.15 kg per week are the movement thresholds), the usual category
+bands, and a plain sentence per metric. Response (abridged):
+
+```json
+{
+  "status": "ok | empty",
+  "headline_ar": "...", "headline_en": "...",
+  "metrics": [{
+    "kind": "blood_pressure", "title_ar": "ضغط الدم", "count": 3,
+    "latest": {"systolic": 131, "diastolic": 84, "date": "2026-11-29"},
+    "direction": "improving | stable | worsening | no_trend | up | down",
+    "slope_per_week": -7.5,
+    "category": {"key": "stage1", "label_ar": "مرتفع (المرحلة الأولى)", "severity": "high"},
+    "summary_ar": "...", "points": [{"date": "2026-11-01", "systolic": 146, "diastolic": 92}]
+  }],
+  "attention_ar": ["..."], "attention_en": ["..."],
+  "needs_doctor_now": false,
+  "not_medical_advice": true,
+  "disclaimer_ar": "...", "disclaimer_en": "..."
+}
+```
+
+`needs_doctor_now` is true for a crisis blood pressure (180/120 or more) or a
+very low sugar reading.
+
+## Medicine guide
+
+### `POST /v1/medicines/guide` (JSON)
+
+`{"query": "عندي برد ورشح", "lang": "ar"}`. A symptom or a need, in Arabic or
+English, matched against 20 common needs and 39 over-the-counter options.
+
+```json
+{
+  "status": "ok | referral | no_match",
+  "needs": [{
+    "id": "cold", "title_ar": "البرد والرشح والعطس",
+    "options": [{
+      "generic_en": "Chlorpheniramine", "generic_ar": "كلورفينيرامين",
+      "brands": ["Allergyl", "Histazine"], "form_en": "Tablet or syrup",
+      "uses_ar": "...", "cautions_ar": "...", "otc": true
+    }],
+    "doctor_if_ar": ["..."], "note_ar": "..."
+  }],
+  "safety_ar": "...", "pharmacist_note_ar": "...",
+  "not_prescriptive": true, "no_doses": true
+}
+```
+
+There is no dose anywhere in the catalog, by design, and a test enforces it.
+A query that needs a prescription (antibiotic, steroid, insulin, psychiatric or
+sleeping medicine, opioid, hormonal medicine, weight-loss injection, anything
+given by injection) answers `referral` with a doctor line and no options.
+
+### `GET /v1/medicines/needs`
+
+The needs the guide covers, for the app's example chips.

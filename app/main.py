@@ -13,7 +13,20 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.routers import barcode, chat, food, log, meta, plan, voice, water, daily_plan
+from app.routers import (
+    barcode,
+    chat,
+    daily_plan,
+    food,
+    labs,
+    log,
+    medicines,
+    meta,
+    plan,
+    vitals,
+    voice,
+    water,
+)
 from app.settings import get_settings
 from app.tracking.store import Store
 
@@ -57,7 +70,8 @@ def create_app() -> FastAPI:
         version=__version__,
         description=(
             "Food recognition with macros and portion estimates, a hydration model with published references, "
-            "a bilingual nutrition chatbot, a weekly meal planner, healthier swaps and progress forecasting. "
+            "a bilingual nutrition chatbot, a weekly meal planner, healthier swaps and progress forecasting, "
+            "plus a lab-result reader, a vitals trend read and an over-the-counter medicine guide. "
             "Egyptian dish catalog, Arabic and English."
         ),
         lifespan=lifespan,
@@ -69,7 +83,7 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
-    for module in (meta, food, barcode, water, chat, plan, daily_plan, log, voice):
+    for module in (meta, food, barcode, water, chat, plan, daily_plan, log, voice, labs, vitals, medicines):
         app.include_router(module.router)
     # Also set state here, not only in lifespan, so the app works under a plain
     # TestClient(app) and any ASGI host that does not run lifespan events.

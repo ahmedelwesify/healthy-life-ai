@@ -26,6 +26,9 @@ Arabic and English throughout: dish names, chatbot answers, water messages, plan
 | Food log | `POST /v1/log/meal`, `GET /v1/log/day` | SQLite, per-portion macros. |
 | Insights | `POST /v1/log/insights` | Averages vs targets, rule-based flags in AR and EN, top dishes, logging consistency. |
 | Progress forecast | `POST /v1/progress/forecast` | EWMA trend + least-squares slope with a 95% band, plus an energy-balance scenario. |
+| Lab result reading | `POST /v1/labs/read`, `POST /v1/labs/read-text` | Reads the numbers off a PDF, a photo (vision model when configured) or typed lines, compares them with adult reference ranges (31 markers, the report's own range wins, alternate units converted) and explains each one in Arabic or English with a not-a-diagnosis line. |
+| Vitals trend read | `POST /v1/vitals/analyze` | Least-squares slope per week and the usual category bands for blood pressure, blood sugar and weight, with the direction in plain words. Arithmetic, not a model. |
+| Medicine guide | `POST /v1/medicines/guide` | 20 common needs, 39 over-the-counter options by generic name with what each is used for and its cautions. No doses anywhere, and anything needing a prescription is referred to a doctor. |
 | Voice logging (Arabic) | `POST /v1/log/voice` | Speech to text (optional Whisper), then an Egyptian-Arabic parser that turns "اكلت نص طبق كشري" into a logged meal and "شربت نص لتر" into logged water. |
 
 Full request/response reference: [`docs/API.md`](docs/API.md).
