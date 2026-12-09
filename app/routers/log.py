@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.data.catalog import get_dish
+from app.security import CurrentUser
 from app.planning.energy import compute as compute_targets
 from app.tracking.forecast import forecast
 from app.tracking.insights import summarize
@@ -23,7 +24,7 @@ class MealRequest(BaseModel):
 
 
 @router.post("/v1/log/meal")
-def log_meal(payload: MealRequest, request: Request):
+def log_meal(payload: MealRequest, request: Request, user_id: str = CurrentUser):
     dish = get_dish(payload.dish_id)
     if dish is None:
         raise HTTPException(status_code=422, detail=f"Unknown dish_id: {payload.dish_id}")
@@ -37,16 +38,19 @@ def log_meal(payload: MealRequest, request: Request):
         nutrition=nutrition,
         day=payload.day,
         source=payload.source,
+        user_id=user_id,
     )
-    return {"entry": entry, "day_totals": store.day_summary(payload.day)}
+    return {"entry": entry, "day_totals": store.day_summary(payload.day, user_id=user_id)}
 
 
 @router.get("/v1/log/day")
-def day(request: Request, day: str | None = None):
+def day(request: Request, day: str | None = None, user_id: str = CurrentUser):
     store: Store = request.app.state.store
     return {
-        "summary": store.day_summary(day),
-        "meals": store.day_meals(day) if day else store.day_meals(__import__("datetime").date.today().isoformat()),
+        "summary": store.day_summary(day, user_id=user_id),
+        "meals": store.day_meals(day, user_id=user_id)
+        if day
+        else store.day_meals(__import__("datetime").date.today().isoformat(), user_id=user_id),
     }
 
 
@@ -56,9 +60,9 @@ class WeightRequest(BaseModel):
 
 
 @router.post("/v1/log/weight")
-def log_weight(payload: WeightRequest, request: Request):
+def log_weight(payload: WeightRequest, request: Request, user_id: str = CurrentUser):
     store: Store = request.app.state.store
-    return {"entry": store.add_weight(payload.kg, payload.day)}
+    return {"entry": store.add_weight(payload.kg, payload.day, user_id=user_id)}
 
 
 class InsightsRequest(BaseModel):
@@ -72,7 +76,7 @@ class InsightsRequest(BaseModel):
 
 
 @router.post("/v1/log/insights")
-def insights(payload: InsightsRequest, request: Request):
+def insights(payload: InsightsRequest, request: Request, user_id: str = CurrentUser):
     store: Store = request.app.state.store
     targets = None
     if payload.weight_kg and payload.height_cm and payload.age_years:
@@ -84,7 +88,7 @@ def insights(payload: InsightsRequest, request: Request):
             activity_level=payload.activity_level,
             goal=payload.goal,
         )
-    return summarize(store, targets, days=payload.days)
+    return summarize(store, targets, days=payload.days, user_id=user_id)
 
 
 class ForecastRequest(BaseModel):
@@ -95,10 +99,10 @@ class ForecastRequest(BaseModel):
 
 
 @router.post("/v1/progress/forecast")
-def progress_forecast(payload: ForecastRequest, request: Request):
+def progress_forecast(payload: ForecastRequest, request: Request, user_id: str = CurrentUser):
     store: Store = request.app.state.store
     return forecast(
-        store.weights(),
+        store.weights(user_id=user_id),
         tdee_kcal=payload.tdee_kcal,
         avg_intake_kcal=payload.avg_intake_kcal,
         goal_weight_kg=payload.goal_weight_kg,

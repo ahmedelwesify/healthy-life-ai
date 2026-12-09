@@ -5,8 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app.security import CurrentUser
 from app.tracking.store import Store
-from app.water.model import compute, progress
+from app.water.model import compute
 
 router = APIRouter(tags=["water"])
 
@@ -77,24 +78,20 @@ class WaterLogRequest(BaseModel):
 
 
 @router.post("/v1/water/log")
-def log_water(payload: WaterLogRequest, request: Request):
+def log_water(payload: WaterLogRequest, request: Request, user_id: str = CurrentUser):
     store: Store = request.app.state.store
-    total = store.add_water(payload.ml, payload.day)
+    total = store.add_water(payload.ml, payload.day, user_id=user_id)
     return {"day": payload.day or "today", "total_ml": total}
 
 
 @router.get("/v1/water/today")
-def water_today(request: Request, day: str | None = None):
+def water_today(request: Request, day: str | None = None, user_id: str = CurrentUser):
     store: Store = request.app.state.store
-    consumed = store.get_water(day)
-    average = store.water_average(7)
-    profile = request.app.state.last_profile if hasattr(request.app.state, "last_profile") else None
-    if not profile:
-        return {
-            "consumed_ml": consumed,
-            "target": None,
-            "message_en": "Send a weight in /v1/water/target to get a target for this card.",
-            "message_ar": "ابعت وزنك على /v1/water/target عشان يطلعلك هدف.",
-        }
-    target = compute(**profile)
-    return {"consumed_ml": consumed, "recent_average_ml": average, "target": target.as_dict(), "progress": progress(consumed, target)}
+    consumed = store.get_water(day, user_id=user_id)
+    return {
+        "consumed_ml": consumed,
+        "recent_average_ml": store.water_average(7, user_id=user_id),
+        "target": None,
+        "message_en": "Send a weight in /v1/water/target to get a target for this card.",
+        "message_ar": "ابعت وزنك على /v1/water/target عشان يطلعلك هدف.",
+    }

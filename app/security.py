@@ -20,10 +20,11 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import time
 from collections import defaultdict, deque
 
-from fastapi import Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -105,3 +106,31 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             for key in [k for k, v in self._hits.items() if not v]:
                 self._hits.pop(key, None)
         return await call_next(request)
+
+
+# The caller's user id, sent in X-User-Id. The service keeps every row keyed by
+# it, so two callers never share a food, water or weight log.
+USER_ID_HEADER = "X-User-Id"
+_USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
+
+
+def current_user(request: Request) -> str:
+    """The caller's user id, or "" for the shared anonymous bucket.
+
+    An id that is present but not a plain identifier is refused rather than
+    cleaned up: it is a bug in the caller, and a quietly rewritten id could
+    land someone else's rows in the wrong bucket.
+    """
+
+    raw = request.headers.get(USER_ID_HEADER, "").strip()
+    if not raw:
+        return ""
+    if not _USER_ID_PATTERN.match(raw):
+        raise HTTPException(
+            status_code=400,
+            detail=f"{USER_ID_HEADER} must be 1-128 characters: letters, digits, and . _ : @ -",
+        )
+    return raw
+
+
+CurrentUser = Depends(current_user)

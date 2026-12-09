@@ -18,9 +18,9 @@ SODIUM_LIMIT_MG = 2000.0
 SUGAR_LIMIT_G = 50.0
 
 
-def summarize(store: Store, targets: Targets | None, days: int = 7) -> dict:
-    rows = store.daily_totals(days=days)
-    top = store.top_dishes(days=max(days, 14))
+def summarize(store: Store, targets: Targets | None, days: int = 7, user_id: str = "") -> dict:
+    rows = store.daily_totals(days=days, user_id=user_id)
+    top = store.top_dishes(days=max(days, 14), user_id=user_id)
     flags: list[dict] = []
 
     if not rows:

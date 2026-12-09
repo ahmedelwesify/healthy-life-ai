@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.data.catalog import all_dishes
 from app.planning.energy import compute as compute_targets
+from app.security import CurrentUser
 
 router = APIRouter(tags=["planning"])
 
@@ -98,12 +99,12 @@ def _suggestion(remaining_kcal: float, remaining_protein_g: float) -> dict | Non
 
 
 @router.post("/v1/daily-plan")
-def daily_plan(payload: DailyPlanRequest, request: Request):
+def daily_plan(payload: DailyPlanRequest, request: Request, user_id: str = CurrentUser):
     if payload.logged is not None:
         logged = payload.logged.model_dump()
         logged["day"] = payload.day or date.today().isoformat()
     else:
-        logged = request.app.state.store.day_summary(payload.day)
+        logged = request.app.state.store.day_summary(payload.day, user_id=user_id)
     targets = compute_targets(
         weight_kg=payload.weight_kg,
         height_cm=payload.height_cm,

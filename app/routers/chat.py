@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.chat.engine import answer, topics
+from app.security import CurrentUser
 
 router = APIRouter(tags=["chat"])
 
@@ -36,9 +37,9 @@ class ChatRequest(BaseModel):
 
 
 @router.post("/v1/chat")
-def chat(payload: ChatRequest, request: Request):
+def chat(payload: ChatRequest, request: Request, user_id: str = CurrentUser):
     store = request.app.state.store
-    today = store.day_summary() if payload.include_log_context else None
+    today = store.day_summary(user_id=user_id) if payload.include_log_context else None
     profile = payload.profile.model_dump(exclude_none=True) if payload.profile else None
     return answer(
         payload.message,

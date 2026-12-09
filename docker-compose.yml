@@ -6,7 +6,8 @@ services:
     env_file:
       - .env
     volumes:
-      - hf-cache:/root/.cache/huggingface
+      # Only the SQLite log is state. The CLIP and Whisper weights are baked into
+      # the image and the container runs with HF_HUB_OFFLINE=1, so there is no
+      # model cache to keep: a volume here would either do nothing or shadow the
+      # baked weights with an old copy.
       - ./data/user_data:/app/data/user_data
-volumes:
-  hf-cache:

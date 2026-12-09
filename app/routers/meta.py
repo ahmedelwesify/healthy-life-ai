@@ -44,7 +44,6 @@ def models(request: Request):
         "food": food,
         "chat": {
             "engine": "llm + grounded context" if settings.llm_enabled else "grounded retrieval",
-            "model": settings.llm_model or None,
             "knowledge_base_docs": __import__("app.chat.retrieval", fromlist=["documents"]).documents().__len__(),
         },
         "water": {"model": "hydration_needs_model", "references": REFERENCES},

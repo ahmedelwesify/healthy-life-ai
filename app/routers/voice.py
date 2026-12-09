@@ -7,6 +7,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from app.data.catalog import get_dish
+from app.security import CurrentUser
 from app.tracking.store import Store
 from app.voice.parse import parse
 from app.voice.transcribe import AsrUnavailable, AudioUnreadable, available, get_transcriber
@@ -59,6 +60,7 @@ async def log_voice(
     audio: UploadFile = File(..., description="Short clip, Arabic, one sentence"),
     day: str | None = None,
     dry_run: bool = False,
+    user_id: str = CurrentUser,
 ):
     """Transcribe, parse, and write to the same log the other endpoints use.
 
@@ -96,7 +98,7 @@ async def log_voice(
 
     store: Store = request.app.state.store
     if parsed.action == "water" and parsed.ml:
-        total = store.add_water(parsed.ml, day)
+        total = store.add_water(parsed.ml, day, user_id=user_id)
         result["logged"] = {"type": "water", "ml": parsed.ml, "day_total_ml": total}
     elif parsed.action == "meal" and parsed.dish_id and parsed.grams:
         dish = get_dish(parsed.dish_id)
@@ -111,8 +113,13 @@ async def log_voice(
             day=day,
             source="voice",
             confidence=parsed.confidence,
+            user_id=user_id,
         )
-        result["logged"] = {"type": "meal", "entry": entry, "day_totals": store.day_summary(day)}
+        result["logged"] = {
+            "type": "meal",
+            "entry": entry,
+            "day_totals": store.day_summary(day, user_id=user_id),
+        }
     return result
 
 

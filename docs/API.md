@@ -8,6 +8,36 @@ answers only in a local environment (`HLAI_ENV=local`); anywhere else it answers
 rather than run open. Requests are limited to 120 per minute per client address in a
 deployment (429 with `Retry-After` when exceeded).
 
+### Whose rows are these
+
+The log endpoints (`/v1/log/*`, `/v1/water/log`, `/v1/water/today`, `/v1/log/voice`,
+`/v1/progress/forecast`, `/v1/chat`) store and read rows for one user, named in an
+`X-User-Id` header. Every row in the database is keyed by that value, so two callers
+cannot see each other's food, water or weight.
+
+What to send:
+
+* the user's stable id from the backend's token: the `sub` claim, which ASP.NET Core
+  exposes as `ClaimTypes.NameIdentifier`. Not the email (it can change), not a device id,
+  not a random value per session, or the user's log would split in two.
+* the same value on every call. The backend sends it when it proxies the AI service; if
+  the Angular app calls the service directly, it sends the same claim from its own token.
+
+```
+curl -H "X-API-Key: $KEY" -H "X-User-Id: 8f14e45f-ceea-467a-9d0b-1a2b3c4d5e6f" \
+     "https://<ai-host>/v1/log/day?day=2026-12-09"
+```
+
+Rules:
+
+* 1 to 128 characters, letters, digits and `. _ : @ -`. Anything else is a 400: the
+  service refuses a malformed id instead of cleaning it up, because a rewritten id could
+  land rows in someone else's bucket.
+* No header means the **anonymous bucket**: one shared bucket for every caller that sends
+  nothing. It is separate from every named user, so it cannot read or change a real user's
+  data, and it is fine for a local demo. It is not fine for real users, because all of them
+  would share it.
+
 All `/v1/...` routes are the current contract. Two legacy routes (`POST /food/predict`,
 `POST /water/predict`) keep the field names the existing app already calls, so the
 frontend does not break when it is pointed here.
