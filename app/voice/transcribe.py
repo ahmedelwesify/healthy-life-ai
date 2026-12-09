@@ -28,6 +28,10 @@ class AsrUnavailable(RuntimeError):
     """Speech-to-text is not installed or not configured."""
 
 
+class AudioUnreadable(ValueError):
+    """The upload is not audio this backend can decode."""
+
+
 class Transcriber:
     def __init__(self, backend: str, model_name: str, language: str = "ar") -> None:
         self.backend = backend
@@ -50,7 +54,15 @@ class Transcriber:
                         "faster-whisper is not installed. Run `pip install faster-whisper`, or set "
                         "HLAI_ASR_BACKEND=transformers, or leave voice logging off."
                     ) from error
-                self._model = WhisperModel(self.model_id, device="cpu", compute_type="int8")
+                try:
+                    self._model = WhisperModel(
+                        self._faster_whisper_name(self.model_id), device="cpu", compute_type="int8"
+                    )
+                except Exception as error:  # a missing model or a bad id is a 503, not a 500
+                    raise AsrUnavailable(
+                        f"faster-whisper could not load the model {self.model_id!r}: {error}. "
+                        "Bake the model into the image, or set HLAI_ASR_MODEL to a local directory."
+                    ) from error
             elif self.backend == "transformers":
                 try:
                     from transformers import pipeline
@@ -67,6 +79,20 @@ class Transcriber:
                 )
             return self._model
 
+    @staticmethod
+    def _faster_whisper_name(model_id: str) -> str:
+        """Map a transformers-style id onto the name faster-whisper expects.
+
+        faster-whisper treats any id containing a slash as a Hugging Face repo id, so the
+        transformers default `openai/whisper-small` would be fetched as a repo that holds
+        no CTranslate2 weights. A size name (`small`) or a local directory is what it needs.
+        """
+
+        name = (model_id or "").strip()
+        if name.startswith("openai/whisper-"):
+            return name[len("openai/whisper-") :]
+        return name
+
     def transcribe(self, audio: bytes, suffix: str = ".wav") -> dict:
         model = self._load()
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as handle:
@@ -81,6 +107,10 @@ class Transcriber:
                 result = model(path, generate_kwargs={"language": self.language})
                 text = (result.get("text") or "").strip()
                 duration = None
+        except Exception as error:  # a bad clip is the caller's problem, not a server fault
+            raise AudioUnreadable(
+                "That clip could not be decoded as audio. Send wav, mp3, m4a, ogg or webm."
+            ) from error
         finally:
             Path(path).unlink(missing_ok=True)
         return {

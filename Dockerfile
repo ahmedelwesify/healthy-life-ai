@@ -37,6 +37,23 @@ referenced = {os.path.realpath(p) for p in hub.glob('models--*/snapshots/*/*') i
 CLIPModel.from_pretrained('openai/clip-vit-base-patch32'); CLIPProcessor.from_pretrained('openai/clip-vit-base-patch32'); \
 print('baked weights load offline')"
 
+# Voice logging needs Whisper on disk. The runtime is offline (see below), so the
+# model is downloaded here once into a plain directory the app can point at, then
+# proved to load with the Hub switched off. `small` is 483 MB and handles Egyptian
+# Arabic; `base` (145 MB) and `tiny` (76 MB) are the smaller options.
+RUN python -c "from faster_whisper.utils import download_model; \
+download_model('small', output_dir='/app/models/faster-whisper-small')" \
+ && HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 python -c "from faster_whisper import WhisperModel; \
+WhisperModel('/app/models/faster-whisper-small', device='cpu', compute_type='int8'); \
+print('baked whisper loads offline')"
+
+# Voice logging is on by default now that the model is in the image. Set
+# HLAI_ASR_BACKEND=none to turn it off, or point HLAI_ASR_MODEL at another baked
+# directory (base, tiny) to trade accuracy for a smaller footprint.
+ENV HLAI_ASR_BACKEND=faster_whisper \
+    HLAI_ASR_MODEL=/app/models/faster-whisper-small \
+    HLAI_ASR_LANGUAGE=ar
+
 # The weights are in the image now; nothing at runtime should reach the Hub.
 ENV HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1

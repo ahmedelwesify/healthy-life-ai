@@ -6,3 +6,6 @@ torch==2.14.1
 torchvision==0.29.2
 transformers==5.20.2
 tokenizers==0.23.3
+# Arabic voice logging (/v1/log/voice). Adds about 435 MB to site-packages
+# (ctranslate2, onnxruntime, av) plus the model weights baked in the image.
+faster-whisper==1.2.1

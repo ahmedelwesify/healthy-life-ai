@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import anyio
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from app.data.catalog import get_dish
 from app.tracking.store import Store
 from app.voice.parse import parse
-from app.voice.transcribe import AsrUnavailable, available, get_transcriber
+from app.voice.transcribe import AsrUnavailable, AudioUnreadable, available, get_transcriber
 
 router = APIRouter(tags=["voice"])
 
@@ -50,9 +51,15 @@ async def log_voice(
 
     suffix = SUFFIXES.get((audio.content_type or "").split(";")[0], ".wav")
     try:
-        transcription = get_transcriber().transcribe(raw, suffix=suffix)
+        # Whisper on CPU takes seconds. Run it off the event loop so the food and water
+        # endpoints keep answering while a clip is being transcribed.
+        transcription = await anyio.to_thread.run_sync(
+            lambda: get_transcriber().transcribe(raw, suffix=suffix)
+        )
     except AsrUnavailable as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+    except AudioUnreadable as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
     parsed = parse(transcription["text"])
     result = {
