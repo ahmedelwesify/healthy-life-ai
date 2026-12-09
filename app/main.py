@@ -25,7 +25,9 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logging.basicConfig(level=settings.log_level, format="%(levelname)s %(name)s: %(message)s")
     app.state.settings = settings
-    app.state.store = Store(settings.db_path)
+    # The store is built once in create_app(), so a plain TestClient that never
+    # runs lifespan events still gets one. Reuse it here instead of opening a
+    # second connection to the same SQLite file.
     logger.info("healthy-life-ai %s ready (food backend=%s)", __version__, settings.food_backend)
 
     if settings.preload_food_model:
