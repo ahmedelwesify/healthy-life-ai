@@ -6,8 +6,8 @@ Three backends share one interface, so the API never changes when the model does
     Zero-shot CLIP over the dish catalog. No training data and no dataset needed:
     each dish is turned into text prompts (English and Arabic), the image is
     compared with them, and a set of negative prompts lets the model say
-    "this is not a dish". This is the default because the team has no labelled
-    photos yet.
+    "this is not a dish". This is the default: it needs no training run, so a
+    new dish is a catalog entry rather than a new dataset.
 
 ``tflite``
     A trained classifier exported to TFLite, e.g. the team's existing

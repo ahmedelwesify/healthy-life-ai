@@ -14,6 +14,29 @@ from app.voice.transcribe import AsrUnavailable, AudioUnreadable, available, get
 router = APIRouter(tags=["voice"])
 
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+def suffix_for(raw: bytes, content_type: str | None) -> str:
+    """Pick the file suffix from the bytes, not only from the header.
+
+    Browsers disagree about what they send for a recording: a webm clip can
+    arrive as application/octet-stream or with no type at all. The first bytes
+    say what the container really is, so they win, and the declared type is the
+    fallback.
+    """
+
+    head = raw[:16]
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return ".wav"
+    if head[:4] == b"OggS":
+        return ".ogg"
+    if head[:4] == b"\x1aE\xdf\xa3":
+        return ".webm"
+    if head[4:8] == b"ftyp":
+        return ".m4a"
+    if head[:3] == b"ID3" or head[:2] == b"\xff\xfb":
+        return ".mp3"
+    return SUFFIXES.get((content_type or "").split(";")[0], ".wav")
+
+
 SUFFIXES = {
     "audio/wav": ".wav",
     "audio/x-wav": ".wav",
@@ -49,7 +72,7 @@ async def log_voice(
     if len(raw) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio too large; maximum 10 MB.")
 
-    suffix = SUFFIXES.get((audio.content_type or "").split(";")[0], ".wav")
+    suffix = suffix_for(raw, audio.content_type)
     try:
         # Whisper on CPU takes seconds. Run it off the event loop so the food and water
         # endpoints keep answering while a clip is being transcribed.

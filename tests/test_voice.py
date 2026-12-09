@@ -87,3 +87,20 @@ def test_parse_leaves_nutrition_empty_for_water_and_unknown(client):
 
     assert water["action"] == "water" and water["nutrition"] is None
     assert unknown["action"] == "unknown" and unknown["nutrition"] is None
+
+
+def test_suffix_comes_from_the_bytes_when_the_declared_type_is_wrong():
+    from app.routers.voice import suffix_for
+
+    assert suffix_for(b"RIFF....WAVEfmt ", "application/octet-stream") == ".wav"
+    assert suffix_for(b"\x1aE\xdf\xa3....", None) == ".webm"
+    assert suffix_for(b"OggS....", "audio/wav") == ".ogg"
+    assert suffix_for(b"\x00\x00\x00\x18ftypM4A ", "") == ".m4a"
+    assert suffix_for(b"ID3\x04....", None) == ".mp3"
+
+
+def test_suffix_falls_back_to_the_declared_type_then_wav():
+    from app.routers.voice import suffix_for
+
+    assert suffix_for(b"\x00\x01\x02\x03", "audio/ogg; codecs=opus") == ".ogg"
+    assert suffix_for(b"\x00\x01\x02\x03", None) == ".wav"
