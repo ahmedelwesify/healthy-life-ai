@@ -87,11 +87,9 @@ def _allowed(dish: Dish, options: PlanOptions) -> bool:
 
 def _pool(slot: str, options: PlanOptions) -> list[Dish]:
     categories = SLOT_CATEGORIES[slot]
-    dishes = [d for d in all_dishes().values() if d.category in categories and _allowed(d, options)]
-    if options.avoid_fried:
-        # keep at least one option per slot even in a very restrictive filter
-        dishes = dishes or [d for d in all_dishes().values() if d.category in categories and _allowed(d, PlanOptions(vegetarian=options.vegetarian, no_dairy=options.no_dairy, dislikes=options.dislikes))]
-    return dishes
+    # An empty pool stays empty: a filter the user asked for is never quietly
+    # dropped to fill the slot. The caller reports the empty slot instead.
+    return [d for d in all_dishes().values() if d.category in categories and _allowed(d, options)]
 
 
 def _portion_for_kcal(dish: Dish, kcal: float) -> float:
@@ -200,8 +198,10 @@ def build(targets: Targets, options: PlanOptions | None = None) -> dict:
         meals = []
         for slot, share in shares.items():
             items = _meal(slot, day_kcal * share, options, rng)
-            items = _rebalance(items, targets, day_kcal * share)
             if items:
+                # Nothing to rebalance in an empty slot, and adding a top-up dish
+                # to it would hide that the filters left the slot with no dish.
+                items = _rebalance(items, targets, day_kcal * share)
                 meals.append({"slot": slot, "items": items, "totals": _day_totals([{"items": items}])})
                 used_ids.update(item["dish_id"] for item in items)
 
@@ -255,5 +255,13 @@ def build(targets: Targets, options: PlanOptions | None = None) -> dict:
             "Portions are estimates from the catalog, not weighed meals.",
             "Swap any dish for another in the same category without breaking the day's totals.",
             "This plan is not medical advice; a dietitian should review plans for chronic conditions.",
+            *(
+                [
+                    "One or more meals are empty: the filters chosen leave no dish in the catalog for that slot. "
+                    "Relax one filter to fill it."
+                ]
+                if any(not day["meals"] for day in days)
+                else []
+            ),
         ],
     }
