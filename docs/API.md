@@ -172,6 +172,23 @@ The parser alone; same output as `parsed` above.
 same shape `/food/predict` returns, so a client can log a typed meal without calling
 another route. It is `null` for water and for anything the parser could not name.
 
+### `POST /v1/daily-plan`
+What is left today and one dish that closes the gap.
+
+```json
+POST /v1/daily-plan
+{"weight_kg": 82, "height_cm": 178, "age_years": 22, "sex": "male",
+ "activity_level": "moderate", "goal": "lose", "water_target_ml": 3000,
+ "logged": {"kcal": 900, "protein_g": 40, "carbs_g": 90, "fat_g": 30, "water_ml": 500, "meals": 2}}
+```
+
+Targets come from the same Mifflin-St Jeor arithmetic `/v1/plan/targets` uses, so
+the two never disagree. `logged` is the app's own log for the day; without it the
+service falls back to its own store. The reply carries `has_log`, `targets`,
+`remaining`, one `suggestion` from the dish catalog (or null), and a sentence in
+both languages. With nothing logged, `remaining` and `suggestion` are null and the
+message says the log is empty rather than inventing a gap.
+
 ## Meta
 
 `GET /health` - status, food backend availability, catalog size, database path.

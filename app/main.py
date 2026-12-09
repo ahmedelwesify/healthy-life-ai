@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.routers import barcode, chat, food, log, meta, plan, voice, water
+from app.routers import barcode, chat, food, log, meta, plan, voice, water, daily_plan
 from app.settings import get_settings
 from app.tracking.store import Store
 
@@ -69,7 +69,7 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
-    for module in (meta, food, barcode, water, chat, plan, log, voice):
+    for module in (meta, food, barcode, water, chat, plan, daily_plan, log, voice):
         app.include_router(module.router)
     # Also set state here, not only in lifespan, so the app works under a plain
     # TestClient(app) and any ASGI host that does not run lifespan events.
