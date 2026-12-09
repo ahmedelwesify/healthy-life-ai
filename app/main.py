@@ -27,6 +27,7 @@ from app.routers import (
     voice,
     water,
 )
+from app.security import ApiKeyMiddleware, RateLimitMiddleware
 from app.settings import get_settings
 from app.tracking.store import Store
 
@@ -78,6 +79,10 @@ def create_app() -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    # Added first, so the CORS middleware below ends up outermost and a 401 or a
+    # 429 still carries the headers a browser needs to read the answer.
+    app.add_middleware(RateLimitMiddleware, per_minute=settings.effective_rate_limit)
+    app.add_middleware(ApiKeyMiddleware, api_key=settings.api_key, env=settings.env)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

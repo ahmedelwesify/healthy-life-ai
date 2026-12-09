@@ -28,7 +28,6 @@ def health(request: Request):
         "food": food,
         "catalog_size": len(all_dishes()),
         "chat_llm": "configured" if settings.llm_enabled else "offline engine",
-        "database": str(request.app.state.store.path),
     }
 
 

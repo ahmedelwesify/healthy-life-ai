@@ -6,6 +6,9 @@ pydantic==2.14.4
 python-multipart==0.0.32
 # Reads the text layer of a PDF lab report (/v1/labs/read). Pure Python.
 pypdf==7.1.0
-pillow==12.3.0
+# pillow 13 needs Python 3.11+; the Docker image is python:3.11-slim.
+# 12.x carries 62 open advisories, all fixed in 13.0.0, and this is the decoder
+# every photo upload goes through.
+pillow==13.0.0
 numpy==2.2.6
 httpx==0.28.1

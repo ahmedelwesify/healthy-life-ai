@@ -37,6 +37,21 @@ Measured numbers: [`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ---
 
+## Who may call it
+
+The service has no user accounts of its own. Set `HLAI_API_KEY` and every route except
+`/health` and `/docs` requires it in an `X-API-Key` header; a deployment with no key
+answers 503 instead of running open. Requests are rate limited per client address
+(120/minute by default in a deployment, off locally). Photos are limited to 12 MB,
+40 megapixels, and the JPG/PNG/WebP formats; audio to 10 MB; lab files to 12 MB.
+
+The key keeps strangers out and can be rotated, but a browser app cannot hold a secret:
+if the Angular app ever calls this service directly, the key travels with it. Put the
+service behind the backend, or issue per-user tokens, before it needs real
+per-user authorisation.
+
+---
+
 ## Quick start
 
 ```bash

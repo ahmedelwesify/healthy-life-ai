@@ -2,6 +2,12 @@
 
 Base URL locally: `http://127.0.0.1:8000`. Interactive docs at `/docs`.
 
+**Calling the service.** Every route except `/health` and `/docs` needs the shared key
+in an `X-API-Key` header when `HLAI_API_KEY` is set. With no key configured the service
+answers only in a local environment (`HLAI_ENV=local`); anywhere else it answers 503
+rather than run open. Requests are limited to 120 per minute per client address in a
+deployment (429 with `Retry-After` when exceeded).
+
 All `/v1/...` routes are the current contract. Two legacy routes (`POST /food/predict`,
 `POST /water/predict`) keep the field names the existing app already calls, so the
 frontend does not break when it is pointed here.

@@ -27,6 +27,13 @@ def _bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
 def _float(name: str, default: float) -> float:
     try:
         return float(os.getenv(name, "") or default)
@@ -76,8 +83,25 @@ class Settings:
     )
     barcode_cache_ttl_days: float = field(default_factory=lambda: _float("HLAI_BARCODE_CACHE_TTL_DAYS", 30.0))
 
+    # Caller authentication and rate limiting (see app/security.py)
+    api_key: str = field(default_factory=lambda: _str("HLAI_API_KEY", ""))
+    rate_limit_per_min: int = field(default_factory=lambda: _int("HLAI_RATE_LIMIT_PER_MIN", -1))
+
     # Storage
     db_path: str = field(default_factory=lambda: _str("HLAI_DB_PATH", str(BASE_DIR / "data" / "user_data" / "healthylife.sqlite3")))
+
+    @property
+    def effective_rate_limit(self) -> int:
+        """Requests per minute per address: 120 in a deployment, off locally.
+
+        Local runs and the test suite are not rate limited (a suite is hundreds of
+        requests from one address in a few seconds); a deployment is, unless
+        HLAI_RATE_LIMIT_PER_MIN says otherwise.
+        """
+
+        if self.rate_limit_per_min >= 0:
+            return self.rate_limit_per_min
+        return 0 if self.env == "local" else 120
 
     @property
     def llm_enabled(self) -> bool:

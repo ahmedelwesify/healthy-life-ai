@@ -40,29 +40,6 @@ def chat(payload: ChatRequest, request: Request):
     store = request.app.state.store
     today = store.day_summary() if payload.include_log_context else None
     profile = payload.profile.model_dump(exclude_none=True) if payload.profile else None
-    if profile:
-        request.app.state.last_profile = {
-            key: value
-            for key, value in profile.items()
-            if key
-            in {
-                "weight_kg",
-                "age_years",
-                "sex",
-                "height_cm",
-                "activity_minutes",
-                "activity_intensity",
-                "steps",
-                "temperature_c",
-                "humidity_pct",
-                "pregnant",
-                "lactating",
-                "kidney_disease",
-                "heart_failure",
-                "recent_intake_l_per_day",
-                "urine_color",
-            }
-        }
     return answer(
         payload.message,
         settings=request.app.state.settings,
