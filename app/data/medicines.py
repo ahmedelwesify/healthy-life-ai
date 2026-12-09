@@ -8,8 +8,10 @@ There are no doses in this file on purpose. The dose is on the box and the
 pharmacist confirms it; anything that needs a dose calculated for you is a
 conversation with a doctor, not a card in an app.
 
-The catalog is deliberately small and common. A need it does not cover is
-answered with "ask the pharmacist", not with a guess.
+The catalog stays to common, over-the-counter territory. A need it does not cover is
+answered with the closest match or a browsable list, and always with "ask the pharmacist",
+never with a guess. More options and more needs live in :mod:`app.data.medicines_extra`
+and are merged in at the bottom of this file.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ class Need:
     doctor_if_ar: tuple[str, ...]
     note_en: str = ""
     note_ar: str = ""
+    category: str = ""
 
 
 NEEDS: tuple[Need, ...] = (
@@ -901,5 +904,47 @@ PRESCRIPTION_PATTERNS: tuple[tuple[str, str, str], ...] = (
 )
 
 
+#: Which group each of the original needs belongs to, for browsing.
+_CATEGORY = {
+    "cold": "respiratory", "sore_throat": "respiratory", "cough": "respiratory", "nasal_congestion": "respiratory",
+    "allergy": "respiratory", "fever_pain": "pain", "back_pain": "pain", "muscle_pain": "pain", "joint_pain": "pain",
+    "nerve_pain": "pain", "period_pain": "women", "vitamin_b": "vitamins", "vitamin_c": "vitamins",
+    "vitamin_d": "vitamins", "iron": "vitamins", "heartburn": "stomach", "diarrhea": "stomach",
+    "constipation": "stomach", "oral_ulcer": "mouth", "fungal_skin": "skin",
+}
+
+#: Group order and names for the app's browse list.
+CATEGORIES: tuple[tuple[str, str, str], ...] = (
+    ("respiratory", "Cold, cough and allergy", "برد وكحة وحساسية"),
+    ("pain", "Pain and aches", "ألم ووجع"),
+    ("stomach", "Stomach and gut", "المعدة والهضم"),
+    ("skin", "Skin and hair", "الجلد والشعر"),
+    ("mouth", "Mouth and teeth", "الفم والأسنان"),
+    ("eyes", "Eyes", "العين"),
+    ("vitamins", "Vitamins and supplements", "فيتامينات ومكملات"),
+    ("women", "Women", "صحة المرأة"),
+)
+
+
+def _merged() -> tuple[Need, ...]:
+    """The base needs with their extra options, followed by the extra needs."""
+    from dataclasses import replace
+
+    from app.data import medicines_extra as extra
+
+    widened = tuple(
+        replace(item, options=item.options + extra.EXTRA_OPTIONS.get(item.id, ()), category=_CATEGORY.get(item.id, ""))
+        for item in NEEDS
+    )
+    return widened + extra.EXTRA_NEEDS
+
+
 def all_needs() -> tuple[Need, ...]:
     return NEEDS
+
+
+NEEDS = _merged()
+
+from app.data import medicines_extra as _extra  # noqa: E402  (late on purpose: it needs Need and Option)
+
+PRESCRIPTION_PATTERNS = PRESCRIPTION_PATTERNS + _extra.EXTRA_REFERRALS
