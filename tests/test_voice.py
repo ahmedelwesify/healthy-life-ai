@@ -1,5 +1,6 @@
 import pytest
 
+from app.data.catalog import get_dish
 from app.voice.parse import parse
 
 
@@ -65,3 +66,24 @@ def test_voice_endpoint_without_asr_is_explicit(client, monkeypatch):
 def test_parse_endpoint_and_status(client):
     assert client.post("/v1/voice/parse", json={"text": "أكلت نص طبق كشري"}).json()["dish_id"] == "koshari"
     assert "available" in client.get("/v1/voice/status").json()
+
+
+def test_parse_returns_nutrition_for_the_portion(client):
+    parsed = client.post("/v1/voice/parse", json={"text": "أكلت نص طبق كشري"}).json()
+    dish = get_dish(parsed["dish_id"])
+
+    assert parsed["nutrition"] is not None
+    assert parsed["nutrition"]["grams"] == float(parsed["grams"])
+    assert parsed["nutrition"]["kcal"] == dish.nutrition(parsed["grams"])["kcal"]
+    assert parsed["nutrition"]["kcal"] > 0
+    assert set(parsed["nutrition"]) == {
+        "grams", "kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg",
+    }
+
+
+def test_parse_leaves_nutrition_empty_for_water_and_unknown(client):
+    water = client.post("/v1/voice/parse", json={"text": "شربت نص لتر مية"}).json()
+    unknown = client.post("/v1/voice/parse", json={"text": "كلام مش مفهوم"}).json()
+
+    assert water["action"] == "water" and water["nutrition"] is None
+    assert unknown["action"] == "unknown" and unknown["nutrition"] is None

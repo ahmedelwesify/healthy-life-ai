@@ -65,6 +65,9 @@ class ParsedLog:
     message_ar: str = ""
     message_en: str = ""
     matched: list[str] = field(default_factory=list)
+    # Nutrition for the portion above, in the same shape /food/predict returns.
+    # None for water and for anything the parser could not name.
+    nutrition: dict | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -79,6 +82,7 @@ class ParsedLog:
             "message_ar": self.message_ar,
             "message_en": self.message_en,
             "matched": self.matched,
+            "nutrition": self.nutrition,
         }
 
 
@@ -224,6 +228,9 @@ def parse_meal(text: str) -> ParsedLog | None:
         message_ar=f"سجلت {dish.name_ar} حوالي {grams} جرام.",
         message_en=f"Logged {dish.name_en}, about {grams} g.",
         matched=matched,
+        # The catalog already holds per-100 g numbers for every dish it can name,
+        # so a caller never has to guess calories for a meal it parsed.
+        nutrition=dish.nutrition(grams),
     )
 
 

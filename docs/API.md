@@ -154,7 +154,10 @@ on purpose.
   "transcription": {"text": "اكلت نص طبق كشري", "backend": "faster_whisper", "model": "small", "language": "ar"},
   "parsed": {"action": "meal", "dish_id": "koshari", "grams": 250, "ml": null,
              "quantity_source": "spoken", "confidence": 0.85,
-             "needs_clarification": false, "message_ar": "...", "message_en": "..."},
+             "needs_clarification": false, "message_ar": "...", "message_en": "...",
+             "nutrition": {"grams": 250.0, "kcal": 277.5, "protein_g": 11.3,
+                           "carbs_g": 47.5, "fat_g": 5.5, "fiber_g": 6.3,
+                           "sugar_g": 5.0, "sodium_mg": 650.0}},
   "logged": {"type": "meal", "entry": {"...": "..."}, "day_totals": {"...": "..."}}
 }
 ```
@@ -164,6 +167,10 @@ writing. With no speech-to-text configured the route returns 503 and names the v
 
 ### `POST /v1/voice/parse` - `{"text": "شربت نص لتر"}`
 The parser alone; same output as `parsed` above.
+
+`parsed.nutrition` carries the catalog's numbers for the portion that was parsed, in the
+same shape `/food/predict` returns, so a client can log a typed meal without calling
+another route. It is `null` for water and for anything the parser could not name.
 
 ## Meta
 
