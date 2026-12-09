@@ -110,8 +110,33 @@ def compute(
 
     protein_g = PROTEIN_G_PER_KG[goal_key] * weight_kg
     fat_g = max(target_kcal * FAT_SHARE_OF_KCAL / 9.0, MIN_FAT_G_PER_KG * weight_kg)
-    remaining = target_kcal - protein_g * 4 - fat_g * 9
-    carbs_g = max(remaining / 4.0, 50.0)
+
+    # Protein, fat and carbs have to add up to the calorie target, not past it.
+    # At a high bodyweight the protein target and the fat minimum pass the target
+    # on their own, so fat gives way first (it can run lower than protein safely),
+    # and protein is trimmed only once fat already sits on its minimum.
+    fat_floor_kcal = MIN_FAT_G_PER_KG * weight_kg * 9.0
+    if protein_g * 4.0 + fat_g * 9.0 > target_kcal:
+        room_after_protein = target_kcal - protein_g * 4.0
+        if room_after_protein >= fat_floor_kcal:
+            fat_g = room_after_protein / 9.0
+            notes.append(
+                f"Fat set to {fat_g:.0f} g: at {weight_kg:.0f} kg the protein target leaves exactly that much room "
+                "in the calorie target."
+            )
+        else:
+            fat_g = MIN_FAT_G_PER_KG * weight_kg
+            protein_g = max(target_kcal - fat_floor_kcal, 0.0) / 4.0
+            notes.append(
+                f"Protein set to {protein_g:.0f} g: at {weight_kg:.0f} kg protein at the goal's ratio and fat at "
+                f"{MIN_FAT_G_PER_KG:.1f} g/kg do not fit {target_kcal:.0f} kcal together."
+            )
+
+    # Carbs take exactly what protein and fat leave. The 50 g comfort minimum
+    # that used to sit here pushed the three macros past the calorie target
+    # whenever protein and fat left less than 200 kcal, so it is gone.
+    remaining_kcal = target_kcal - protein_g * 4.0 - fat_g * 9.0
+    carbs_g = max(remaining_kcal / 4.0, 0.0)
     fiber_g = 14.0 * target_kcal / 1000.0
 
     expected_rate = (target_kcal - tdee) * 7.0 / KCAL_PER_KG_FAT

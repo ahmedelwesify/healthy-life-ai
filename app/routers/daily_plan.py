@@ -71,7 +71,10 @@ def _suggestion(remaining_kcal: float, remaining_protein_g: float) -> dict | Non
 
     # A whole portion if it fits, otherwise as much as the remaining calories allow.
     grams = min(dish.typical_portion_g, remaining_kcal / dish.kcal_100g * 100.0)
-    grams = max(30.0, round(grams / 10.0) * 10.0)
+    # Never more than what is left of the day: the old 30 g floor could push the
+    # suggestion past the remaining calories.
+    grams = min(max(round(grams / 10.0) * 10.0, 10.0), remaining_kcal / dish.kcal_100g * 100.0)
+    grams = round(grams, 1)
     nutrition = dish.nutrition(grams)
 
     reason_ar = (
