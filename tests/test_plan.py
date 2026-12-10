@@ -65,3 +65,20 @@ def test_filters_that_match_no_dish_leave_the_slot_empty_and_say_so():
     plan = build(targets(), PlanOptions(days=2, dislikes=list(all_dishes())))
     assert all(day["meals"] == [] for day in plan["days"])
     assert any("empty" in note for note in plan["notes"])
+
+
+def test_macro_constants_match_the_app_backend():
+    """The app's backend owns the targets; the AI must return the same grams.
+
+    2.0 g of protein per kg of body weight and 25% of calories from fat, so the
+    profile screen and the AI's daily plan cannot disagree.
+    """
+
+    from app.planning.energy import compute
+
+    targets = compute(
+        weight_kg=118.8, height_cm=190, age_years=21, sex="male", activity_level="active", goal="lose"
+    ).as_dict()
+    assert targets["protein_g"] == 238
+    assert targets["fat_g"] == 95
+    assert targets["carbs_g"] == 405

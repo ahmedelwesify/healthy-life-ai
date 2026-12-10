@@ -22,8 +22,13 @@ GOAL_DELTA_KCAL = {"lose": -500, "maintain": 0, "gain": 300}
 # Never plan below these without medical supervision.
 MIN_KCAL = {"male": 1500.0, "female": 1200.0}
 
-PROTEIN_G_PER_KG = {"lose": 1.8, "maintain": 1.6, "gain": 1.8}
-FAT_SHARE_OF_KCAL = 0.27
+# The app's own backend owns the profile targets, so these constants follow its
+# convention rather than a second opinion: 2.0 g of protein per kg of body weight
+# and 25% of calories from fat, whatever the goal. The two services must agree to
+# the gram, or the plan screen and the AI's daily plan show different numbers for
+# the same person.
+PROTEIN_G_PER_KG = {"lose": 2.0, "maintain": 2.0, "gain": 2.0}
+FAT_SHARE_OF_KCAL = 0.25
 MIN_FAT_G_PER_KG = 0.6
 KCAL_PER_KG_FAT = 7700.0
 
