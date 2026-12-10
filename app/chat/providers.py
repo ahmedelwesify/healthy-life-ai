@@ -24,6 +24,13 @@ from app.settings import Settings
 
 log = logging.getLogger(__name__)
 
+# Groq sits behind Cloudflare, and Cloudflare blocks the default "Python-urllib/x.y"
+# User-Agent from datacentre addresses with a 403 "Error 1010: browser_signature_banned".
+# That looks exactly like a bad key, so it went undiagnosed. Identify the client
+# honestly instead of impersonating a browser: a real product name and URL is enough
+# to pass the managed rule.
+USER_AGENT = "healthy-life-ai/0.1 (+https://github.com/ahmedelwesify/healthy-life-ai)"
+
 
 @dataclass
 class LLMResult:
@@ -81,6 +88,7 @@ def _post(url: str, payload: dict, api_key: str, timeout: float) -> tuple[str | 
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
             "Accept": "application/json",
+            "User-Agent": USER_AGENT,
         },
         method="POST",
     )
@@ -130,6 +138,11 @@ def complete(settings: Settings, messages: list[dict], timeout: float = 20.0) ->
         "max_completion_tokens": 600,
     }
     text, error, status = _post(url, payload, settings.llm_api_key, timeout)
+    if error and status == 403 and ("1010" in error or "browser_signature_banned" in error):
+        # Cloudflare refused the client itself, before the key was ever checked.
+        # Say so, otherwise the 403 reads as an auth problem and sends people to
+        # re-issue keys that were never wrong.
+        error = f"{error} (Cloudflare blocked the client signature, not the key; check the User-Agent)"
     if error and status == 400 and "max_completion_tokens" in error:
         payload.pop("max_completion_tokens", None)
         payload["max_tokens"] = 600

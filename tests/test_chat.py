@@ -150,3 +150,68 @@ def test_health_reports_the_llm_endpoint_and_last_error(monkeypatch):
     assert body["chat_llm_detail"]["endpoint"] == "https://api.groq.com/openai/v1/chat/completions"
     assert body["chat_llm_detail"]["model"] == "openai/gpt-oss-120b"
     assert "secret-key-value" not in str(body)
+
+
+def test_the_llm_request_identifies_itself(offline, monkeypatch):
+    """Cloudflare in front of Groq blocks urllib's default User-Agent with a 403.
+
+    The block looks identical to a rejected key, so the request has to carry a real
+    client name. This asserts the header is actually sent.
+    """
+    import json
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    seen = {}
+
+    class FakeResponse:
+        status = 200
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        seen["user_agent"] = request.get_header("User-agent")
+        return FakeResponse()
+
+    monkeypatch.setattr(providers.urllib.request, "urlopen", fake_urlopen)
+    enabled = replace(offline, llm_base_url="https://api.groq.com/openai/v1", llm_model="openai/gpt-oss-120b")
+    result = providers.complete(enabled, [{"role": "user", "content": "hi"}])
+
+    assert result.text == "ok"
+    assert seen["user_agent"] == providers.USER_AGENT
+    assert "urllib" not in seen["user_agent"].lower()
+
+
+def test_a_cloudflare_block_is_named_as_one(offline):
+    """A 403 from Cloudflare is not an auth failure, and the error has to say so."""
+    import io
+    import urllib.error
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    body = b'{"title":"Error 1010: Access denied","error_name":"browser_signature_banned"}'
+    original = providers.urllib.request.urlopen
+
+    def blocked(request, timeout=None):
+        raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO(body))
+
+    providers.urllib.request.urlopen = blocked
+    try:
+        enabled = replace(offline, llm_base_url="https://api.groq.com/openai/v1", llm_model="openai/gpt-oss-120b")
+        result = providers.complete(enabled, [{"role": "user", "content": "hi"}])
+    finally:
+        providers.urllib.request.urlopen = original
+        providers._record(None, None, "")
+
+    assert result.text is None
+    assert result.status == 403
+    assert "Cloudflare" in result.error and "not the key" in result.error
