@@ -241,8 +241,9 @@ def test_a_general_question_gets_the_general_prompt(offline, monkeypatch):
     enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
     result = answer("ايه افضل وقت انام فيه؟", settings=enabled)
 
-    assert seen["system"] == engine.GENERAL_PROMPT
-    assert seen["system"] != engine.SYSTEM_PROMPT
+    assert seen["system"].startswith(engine.GENERAL_PROMPT)
+    assert not seen["system"].startswith(engine.SYSTEM_PROMPT)
+    assert "Egyptian Arabic" in seen["system"]  # the language directive rides along
     assert result["engine"] == "llm:test-model"
     assert "خارج النطاق" not in result["reply"]
 
@@ -263,7 +264,7 @@ def test_a_dish_question_keeps_the_grounded_prompt(offline, monkeypatch):
     enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
     answer("الكشري كام سعرة؟", settings=enabled)
 
-    assert seen["system"] == engine.SYSTEM_PROMPT
+    assert seen["system"].startswith(engine.SYSTEM_PROMPT)
     assert "Use ONLY the facts supplied in the context block" in seen["system"]
 
 
@@ -491,3 +492,71 @@ def test_a_short_question_with_its_own_topic_is_not_merged(offline):
 
     water = answer("أشرب كام مية في اليوم؟", settings=offline, history=history, profile={"weight_kg": 82})
     assert water["intent"] == "water"
+
+
+def test_a_general_answer_carries_only_the_sources_it_cites(offline, monkeypatch):
+    """A citation the answer never used reads as proof. It must not be returned."""
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    monkeypatch.setattr(
+        providers,
+        "complete",
+        lambda *a, **k: providers.LLMResult(
+            text="For most people, 1.2-1.6 g of protein per kilogram of body weight a day is a good range.", status=200
+        ),
+    )
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("How much protein should I eat to lose weight?", settings=enabled, lang="en")
+
+    assert result["engine"] == "llm:test-model"
+    assert result["sources"] == []
+
+
+def test_only_a_linked_source_is_returned():
+    from app.chat.engine import _cited_sources
+
+    candidates = [
+        {"title": "EFSA", "url": "https://www.efsa.europa.eu/en/efsajournal/pub/1459"},
+        {"title": "ACSM", "url": "https://journals.lww.com/acsm-msse/fulltext/2007/02000/x.aspx"},
+    ]
+    cited = _cited_sources("Drink less than 1 L an hour (https://journals.lww.com/acsm-msse/fulltext/2007/02000/x.aspx).", candidates)
+    assert [s["title"] for s in cited] == ["ACSM"]
+    assert _cited_sources("Drink less than 1 L an hour.", candidates) == []
+
+
+def test_an_english_question_is_retried_when_the_model_answers_in_arabic(offline, monkeypatch):
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    replies = iter(
+        [
+            "قبل التمرين اشرب ٤٠٠ مل من المية وخلال التمرين خد ١٥٠ مل كل ٢٠ دقيقة وحافظ على الترطيب الجيد.",
+            "Drink 400-600 ml before training, then 150-250 ml every 15-20 minutes during it.",
+        ]
+    )
+    monkeypatch.setattr(providers, "complete", lambda *a, **k: providers.LLMResult(text=next(replies), status=200))
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("How much water should I drink during a workout?", settings=enabled, lang="en")
+
+    assert result["engine"] == "llm:test-model"
+    assert "Drink 400-600 ml" in result["reply"]
+
+
+def test_a_reply_stuck_in_the_wrong_language_falls_back(offline, monkeypatch):
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    arabic = "قبل التمرين اشرب ٤٠٠ مل من المية وخلال التمرين خد ١٥٠ مل كل ٢٠ دقيقة وحافظ على الترطيب الجيد."
+    monkeypatch.setattr(providers, "complete", lambda *a, **k: providers.LLMResult(text=arabic, status=200))
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("How much water should I drink during a workout?", settings=enabled, lang="en")
+
+    assert result["engine"] == "grounded"
+    assert "wrong language" in result["grounding"]["llm"]["error"]
+    # The fallback is the grounded note, and it is in English, not the model's Arabic.
+    assert not any("\u0600" <= ch <= "\u06ff" for ch in result["reply"])
+    assert len(result["reply"]) > 40
