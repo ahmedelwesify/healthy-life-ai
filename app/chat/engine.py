@@ -120,16 +120,83 @@ FOLLOW_UPS = {
 }
 
 
-def _follow_up_question(message: str, history: list[dict]) -> str:
-    """The question a bare follow-up is really asking, or the message itself."""
+# A message that points back at the turn before it instead of naming a topic:
+# "help me with that", "and for 250 grams?", "ولو نص الطبق؟". Read on its own it
+# matches whatever note happens to share a word with it, which is how "250 grams"
+# once turned into a hydration answer. It is answered against the previous
+# question, not as a new one.
+REFERENTIAL_RE = re.compile(r"\b(that|this|it|same|also|too|then|those|these)\b|\bده\b|\bدي\b|كده|\bنفس\b|برضه|كمان|الطبق", re.I)
+CONNECTOR_START = ("and ", "or ", "what about", "how about", "what if", "ولو", "وكمان", "و كمان", "طب ", "طيب ", "بس ")
+QUANTITY_ONLY_RE = re.compile(
+    r"^\s*(نص|نصف|ربع|ضعف|half|quarter|double|[\d٠-٩]{1,4})\s*(جرام|جم|gram|grams|g|طبق|plate)?\s*[؟?!.]*\s*$",
+    re.I,
+)
 
-    text = " ".join(message.split()).strip(" .!؟?،,").lower()
-    if text not in FOLLOW_UPS:
-        return message
+
+def _has_own_topic(message: str) -> bool:
+    """Whether the message names something of its own to answer about."""
+
+    if (
+        _mentions_water(message)
+        or TRAINING_RE.search(message)
+        or PLAN_RE.search(message)
+        or PROGRESS_RE.search(message)
+        or SWAP_RE.search(message)
+    ):
+        return True
+    return any(score >= 2.0 for score, _ in search_scored(message, limit=1))
+
+
+def _previous_question(history: list[dict]) -> str | None:
     for turn in reversed(history or []):
         if turn.get("role") == "user" and turn.get("content"):
             return str(turn["content"])
+    return None
+
+
+def _follow_up_question(message: str, history: list[dict]) -> str:
+    """The question a follow-up is really asking, or the message itself."""
+
+    previous = _previous_question(history)
+    if not previous:
+        return message
+
+    text = " ".join(message.split())
+    if text.strip(" .!؟?،,").lower() in FOLLOW_UPS:
+        return previous
+    if _has_own_topic(message):
+        return message
+    lowered = text.lower()
+    if (
+        lowered.startswith(CONNECTOR_START)
+        or REFERENTIAL_RE.search(text)
+        or QUANTITY_ONLY_RE.match(text)
+    ):
+        return f"{previous} {message}"
     return message
+
+
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+GRAMS_RE = re.compile(r"(\d{2,4})\s*(?:جرام|جرامات|جم|gram|grams|g)\b", re.I)
+FRACTION_RE = re.compile(r"\b(نص|نصف|ربع|ضعف|half|quarter|double)\b", re.I)
+FRACTION_MULTIPLIER = {"نص": 0.5, "نصف": 0.5, "ربع": 0.25, "ضعف": 2.0, "half": 0.5, "quarter": 0.25, "double": 2.0}
+
+
+def _requested_grams(message: str, dish: Dish) -> float | None:
+    """The weight the question asks about, if it names one.
+
+    "and for 250 grams?" and "ولو نص الطبق؟" are answerable exactly, without the
+    model doing arithmetic, once the weight is read here.
+    """
+
+    text = message.translate(ARABIC_DIGITS)
+    match = GRAMS_RE.search(text)
+    if match:
+        return min(max(float(match.group(1)), 20.0), 2000.0)
+    fraction = FRACTION_RE.search(text)
+    if fraction:
+        return round(dish.typical_portion_g * FRACTION_MULTIPLIER[fraction.group(1).lower()], 1)
+    return None
 
 
 def _dish_sentence(dish: Dish, lang: str, grams: float | None = None) -> str:
@@ -238,9 +305,10 @@ def _grounded_answer(
             return doc.answer(lang), grounding, list(doc.sources)
 
     if intent in {"dish_calories", "dish_info"}:
-        matches = search(message, limit=2)
-        if matches:
-            dish = matches[0]
+        scored = search_scored(message, limit=2)
+        if scored:
+            dish = scored[0][1]
+            grams = _requested_grams(message, dish)
             grounding["dish"] = {
                 "dish_id": dish.id,
                 "name_en": dish.name_en,
@@ -248,10 +316,16 @@ def _grounded_answer(
                 "kcal_100g": dish.kcal_100g,
                 "typical_portion_g": dish.typical_portion_g,
             }
+            if grams:
+                grounding["dish"]["requested_grams"] = grams
+                grounding["dish"]["nutrition_at_requested_grams"] = dish.nutrition(grams)
             sources.append({"title": dish.source_name, "url": dish.source_url})
-            text = _dish_sentence(dish, lang)
-            if len(matches) > 1:
-                other = matches[1]
+            text = _dish_sentence(dish, lang, grams)
+            # Only offer an alternative when it is really in the running. A merged
+            # follow-up can drag a weak match along, and "if you meant hamburger"
+            # after a question about koshari is noise.
+            if len(scored) > 1 and scored[0][0] > 0 and scored[1][0] >= 0.6 * scored[0][0]:
+                other = scored[1][1]
                 text += (
                     f" ولو تقصد {other.name_ar}: حوالي {other.kcal_100g:.0f} سعرة لكل 100 جرام."
                     if lang == "ar"
@@ -379,7 +453,8 @@ SYSTEM_PROMPT = (
     "offer what you can do instead. "
     "Never give a diet for a medical condition, never recommend supplements or medication, never promise a "
     "weight outcome, and never suggest intake below 1200 kcal a day. "
-    "Do not invent dish names, calories or numbers. "
+    "Do not invent dish names, calories or numbers. You may multiply a per-100 g figure that is in the "
+    "context by the weight the user named, and say that it is that calculation. "
     "Never mention context, notes, a knowledge base or what information you do or do not have: answer as a "
     "person, or say in one sentence that you cannot help with this one."
 )

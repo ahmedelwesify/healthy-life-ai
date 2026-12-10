@@ -451,3 +451,43 @@ def test_chat_memory_never_crosses_users(client):
     # Anonymous callers share one bucket, so nothing is remembered for them.
     client.post("/v1/chat", json={"message": "الكشري كام سعرة؟"})
     assert client.post("/v1/chat", json={"message": "ساعدني"}).json()["intent"] != "dish_calories"
+
+
+def test_a_follow_up_fragment_is_read_against_the_previous_question(offline):
+    """The three exchanges that broke live: a vague follow-up, a weight, a fraction."""
+    english = [
+        {"role": "user", "content": "How many calories in koshari?"},
+        {"role": "assistant", "content": "About 555 kcal in 500 g."},
+    ]
+    vague = answer("help me with that", settings=offline, history=english)
+    assert vague["intent"] == "dish_calories"
+    assert vague["grounding"]["dish"]["dish_id"] == "koshari"
+
+    weighed = answer("and for 250 grams?", settings=offline, history=english)
+    assert weighed["intent"] == "dish_calories"
+    assert weighed["grounding"]["dish"]["requested_grams"] == 250.0
+    assert weighed["grounding"]["dish"]["nutrition_at_requested_grams"]["kcal"] == 277.5
+    assert "278" in weighed["reply"]
+
+    arabic = [
+        {"role": "user", "content": "الكشري كام سعرة؟"},
+        {"role": "assistant", "content": "حوالي 555 سعرة."},
+    ]
+    half = answer("ولو نص الطبق؟", settings=offline, history=arabic)
+    assert half["intent"] == "dish_calories"
+    assert half["grounding"]["dish"]["requested_grams"] == 250.0
+    assert "278" in half["reply"]
+
+
+def test_a_short_question_with_its_own_topic_is_not_merged(offline):
+    """A fragment is only a fragment when it points back; a new topic stands alone."""
+    history = [
+        {"role": "user", "content": "الكشري كام سعرة؟"},
+        {"role": "assistant", "content": "حوالي 555 سعرة."},
+    ]
+    result = answer("امتحاني بكرة وانا متوتر", settings=offline, history=history)
+    assert result["intent"] == "general"
+    assert "dish" not in result["grounding"]
+
+    water = answer("أشرب كام مية في اليوم؟", settings=offline, history=history, profile={"weight_kg": 82})
+    assert water["intent"] == "water"
