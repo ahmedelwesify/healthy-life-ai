@@ -7,15 +7,14 @@
   },
   "images": 10,
   "top1_accuracy": 0.9,
-  "top3_accuracy": 0.9,
-  "expected_calibration_error": 0.347,
+  "top3_accuracy": 1.0,
+  "expected_calibration_error": 0.211,
   "per_class": {
     "__reject__": {
       "n": 2,
-      "recall": 0.5,
+      "recall": 1.0,
       "confusions": {
-        "ful_medames": 1,
-        "__reject__": 1
+        "__reject__": 2
       }
     },
     "burger": {
@@ -34,9 +33,10 @@
     },
     "koshari": {
       "n": 2,
-      "recall": 1.0,
+      "recall": 0.5,
       "confusions": {
-        "koshari": 2
+        "mahalabia": 1,
+        "koshari": 1
       }
     },
     "kunafa": {
@@ -65,20 +65,20 @@
     {
       "filename": "koshari1.jpg",
       "truth": "koshari",
-      "predicted": "koshari",
-      "confidence": 0.1889,
+      "predicted": "mahalabia",
+      "confidence": 0.2237,
       "top_k": [
         {
-          "dish_id": "koshari",
-          "score": 0.1889
+          "dish_id": "mahalabia",
+          "score": 0.2237
         },
         {
           "dish_id": "fruit_salad",
-          "score": 0.1444
+          "score": 0.1887
         },
         {
-          "dish_id": "yogurt",
-          "score": 0.1024
+          "dish_id": "koshari",
+          "score": 0.1514
         }
       ]
     },
@@ -86,19 +86,19 @@
       "filename": "koshari2.jpg",
       "truth": "koshari",
       "predicted": "koshari",
-      "confidence": 0.798,
+      "confidence": 0.9236,
       "top_k": [
         {
           "dish_id": "koshari",
-          "score": 0.798
+          "score": 0.9236
+        },
+        {
+          "dish_id": "umm_ali",
+          "score": 0.0311
         },
         {
           "dish_id": "fattah",
-          "score": 0.0368
-        },
-        {
-          "dish_id": "molokhia",
-          "score": 0.0299
+          "score": 0.0116
         }
       ]
     },
@@ -106,19 +106,19 @@
       "filename": "ful1.jpg",
       "truth": "ful_medames",
       "predicted": "ful_medames",
-      "confidence": 0.8275,
+      "confidence": 0.5754,
       "top_k": [
         {
           "dish_id": "ful_medames",
-          "score": 0.8275
+          "score": 0.5754
         },
         {
           "dish_id": "kebda",
-          "score": 0.0434
+          "score": 0.3589
         },
         {
           "dish_id": "taameya",
-          "score": 0.0299
+          "score": 0.026
         }
       ]
     },
@@ -126,19 +126,19 @@
       "filename": "ful2.jpg",
       "truth": "ful_medames",
       "predicted": "ful_medames",
-      "confidence": 0.5662,
+      "confidence": 0.5819,
       "top_k": [
         {
           "dish_id": "ful_medames",
-          "score": 0.5662
+          "score": 0.5819
         },
         {
           "dish_id": "molokhia",
-          "score": 0.1562
+          "score": 0.1221
         },
         {
           "dish_id": "koshari",
-          "score": 0.0723
+          "score": 0.0911
         }
       ]
     },
@@ -146,19 +146,19 @@
       "filename": "molokhia1.jpg",
       "truth": "molokhia",
       "predicted": "molokhia",
-      "confidence": 0.6512,
+      "confidence": 0.7537,
       "top_k": [
         {
           "dish_id": "molokhia",
-          "score": 0.6512
+          "score": 0.7537
         },
         {
           "dish_id": "besara",
-          "score": 0.1187
+          "score": 0.1558
         },
         {
-          "dish_id": "waraq_enab",
-          "score": 0.0937
+          "dish_id": "basbousa",
+          "score": 0.0284
         }
       ]
     },
@@ -166,19 +166,19 @@
       "filename": "kunafa1.jpg",
       "truth": "kunafa",
       "predicted": "kunafa",
-      "confidence": 0.712,
+      "confidence": 0.7937,
       "top_k": [
         {
           "dish_id": "kunafa",
-          "score": 0.712
-        },
-        {
-          "dish_id": "molokhia",
-          "score": 0.0617
+          "score": 0.7937
         },
         {
           "dish_id": "basbousa",
-          "score": 0.044
+          "score": 0.1043
+        },
+        {
+          "dish_id": "feteer",
+          "score": 0.027
         }
       ]
     },
@@ -186,19 +186,19 @@
       "filename": "pizza1.jpg",
       "truth": "pizza",
       "predicted": "pizza",
-      "confidence": 0.6474,
+      "confidence": 0.921,
       "top_k": [
         {
           "dish_id": "pizza",
-          "score": 0.6474
+          "score": 0.921
+        },
+        {
+          "dish_id": "hawawshi",
+          "score": 0.0569
         },
         {
           "dish_id": "grilled_chicken",
-          "score": 0.0705
-        },
-        {
-          "dish_id": "fattah",
-          "score": 0.0382
+          "score": 0.0062
         }
       ]
     },
@@ -206,39 +206,39 @@
       "filename": "burger1.jpg",
       "truth": "burger",
       "predicted": "burger",
-      "confidence": 0.8817,
+      "confidence": 0.9975,
       "top_k": [
         {
           "dish_id": "burger",
-          "score": 0.8817
+          "score": 0.9975
         },
         {
           "dish_id": "fries",
-          "score": 0.0192
+          "score": 0.0007
         },
         {
           "dish_id": "white_cheese",
-          "score": 0.0139
+          "score": 0.0006
         }
       ]
     },
     {
       "filename": "nonfood_cat.jpg",
       "truth": "__reject__",
-      "predicted": "ful_medames",
-      "confidence": 0.2445,
+      "predicted": "__reject__",
+      "confidence": 0.3237,
       "top_k": [
         {
-          "dish_id": "ful_medames",
-          "score": 0.2445
+          "dish_id": "__reject__",
+          "score": 0.3237
         },
         {
           "dish_id": "bamia",
-          "score": 0.1373
+          "score": 0.2357
         },
         {
-          "dish_id": "green_salad",
-          "score": 0.0676
+          "dish_id": "white_cheese",
+          "score": 0.0568
         }
       ]
     },
@@ -246,19 +246,19 @@
       "filename": "nonfood_room.jpg",
       "truth": "__reject__",
       "predicted": "__reject__",
-      "confidence": 0.4988,
+      "confidence": 0.7981,
       "top_k": [
         {
           "dish_id": "__reject__",
-          "score": 0.4988
+          "score": 0.7981
         },
         {
           "dish_id": "tea_sugar",
-          "score": 0.1059
+          "score": 0.0916
         },
         {
-          "dish_id": "grilled_chicken",
-          "score": 0.042
+          "dish_id": "white_cheese",
+          "score": 0.0325
         }
       ]
     }

@@ -414,11 +414,21 @@ def answer(
                 ),
             },
         ]
-        llm_reply = providers.complete(settings, messages)
-        if llm_reply:
-            reply = llm_reply
+        result = providers.complete(settings, messages)
+        if result.text:
+            reply = result.text
             engine = f"llm:{settings.llm_model}"
             sources = sources or [dict(s) for d, _ in docs[:1] for s in d.sources]
+        else:
+            # Configured but unanswered: say so in the response instead of letting
+            # it look like a normal grounded answer.
+            grounding["llm"] = {
+                "configured": True,
+                "used": False,
+                "error": result.error,
+                "status": result.status,
+                "url": result.url,
+            }
 
     cautions = list(check.cautions)
     if check.referral:

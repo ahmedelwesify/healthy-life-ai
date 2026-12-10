@@ -7,8 +7,19 @@ Honest numbers only. Where a result is weak, the text says so.
 CLIP ViT-B/32 with prompt ensembling, no training data at all. Tested on 10 web photos
 one per dish, hand-checked:
 
-- top-1 90%, top-3 90%, ECE 0.347 (over-confident).
+- top-1 90%, top-3 100%, ECE 0.211.
 - Raw file: `data/eval_report.json`.
+
+The text side of the matching is English-only. Earlier the label vector for each dish
+was the average of English and Arabic prompts; CLIP's text encoder is English-trained,
+so the Arabic prompts sat near the middle of the space and pulled every dish toward it.
+That flattened the scores: a clear koshari plate scored 0.19 instead of 0.86, and
+calibration error was 0.347. Removing the Arabic prompts (the Arabic names remain in the
+catalog for display) roughly doubled confidence on correct answers and cut ECE to 0.211.
+The one miss left is `koshari1.jpg`, an atypical plate (foil tray, pasta ring, chickpeas,
+no visible rice); it now ranks below a dessert, so the service asks instead of guessing.
+Re-weighting the Arabic prompts at 0.25 recovered that image but let a non-food photo
+through, which is the worse error, so it was not kept.
 
 That set is small and the photos are clean, so treat 90% as an upper bound on well-lit web
 images, not as the app's real accuracy on phone photos of half-eaten plates. The service

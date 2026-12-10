@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 
 from app import __version__
 from app.data.catalog import all_dishes
+from app.chat import providers
 from app.food.backends import BackendUnavailable, get_backend
 from app.water.references import REFERENCES
 
@@ -28,6 +29,14 @@ def health(request: Request):
         "food": food,
         "catalog_size": len(all_dishes()),
         "chat_llm": "configured" if settings.llm_enabled else "offline engine",
+        # Which endpoint is configured, and why the last call failed. The key is
+        # never part of this; the base URL is, so a doubled path is visible.
+        "chat_llm_detail": {
+            "model": settings.llm_model or None,
+            "base_url": settings.llm_base_url or None,
+            "endpoint": providers.endpoint(settings.llm_base_url) if settings.llm_enabled else None,
+            "last_error": providers.last_error(),
+        },
     }
 
 

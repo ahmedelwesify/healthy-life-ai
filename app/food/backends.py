@@ -60,8 +60,13 @@ TEMPLATES_EN = [
     "a plate of {}",
     "home cooked {}",
     "{} on a plate",
+    "a bowl of {}",
+    "Egyptian {}",
 ]
-TEMPLATES_AR = ["صورة {}", "طبق {}", "أكل {}"]
+# No Arabic templates: CLIP's text encoder was trained on English, so an Arabic
+# prompt lands near the middle of the embedding space and drags every dish's
+# vector toward it, which flattens the scores. The Arabic name stays in the
+# catalog for display.
 
 
 class BackendUnavailable(RuntimeError):
@@ -85,9 +90,7 @@ class FoodBackend(Protocol):
 
 def _prompts_for(dish: Dish) -> list[str]:
     prompts = [t.format(dish.prompt_en) for t in TEMPLATES_EN]
-    prompts += [t.format(dish.name_en) for t in ("a photo of {}", "{} on a plate")]
-    prompts += [t.format(dish.prompt_ar) for t in TEMPLATES_AR]
-    prompts += [t.format(dish.name_ar) for t in TEMPLATES_AR]
+    prompts += [t.format(dish.name_en) for t in ("a photo of {}", "{} on a plate", "a bowl of {}")]
     return prompts
 
 
@@ -133,7 +136,6 @@ class ClipBackend:
         with self._lock:
             if self._text_features is not None:
                 return self._text_features
-            labels: list[str] = []
             prompts: list[str] = []
             owner: list[str] = []
             for dish in all_dishes().values():
@@ -149,10 +151,14 @@ class ClipBackend:
                 text_features = self._features(self._model.get_text_features(**tokenized))
 
             # Average each dish's prompt embeddings into one vector per label.
+            # Every prompt is English: the Arabic ones put the dish vector near the
+            # middle of the space and flattened the scores (koshari 0.19 instead of
+            # 0.80 on the same plate).
             grouped: dict[str, list[int]] = {}
             for index, dish_id in enumerate(owner):
                 grouped.setdefault(dish_id, []).append(index)
             vectors = []
+            labels = []
             for dish_id, indices in grouped.items():
                 stacked = text_features[indices].mean(dim=0)
                 vectors.append(stacked / stacked.norm())

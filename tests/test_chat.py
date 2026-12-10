@@ -96,3 +96,57 @@ def test_an_unrelated_question_still_gets_no_invented_answer(offline):
         result = answer(question, settings=offline)
         assert "knowledge" not in result["grounding"]
         assert "قاعدة المعلومات" in result["reply"]
+
+
+def test_llm_endpoint_join_handles_both_shapes():
+    from app.chat.providers import endpoint
+
+    assert endpoint("https://api.groq.com/openai/v1") == "https://api.groq.com/openai/v1/chat/completions"
+    assert endpoint("https://api.groq.com/openai/v1/") == "https://api.groq.com/openai/v1/chat/completions"
+    assert (
+        endpoint("https://api.groq.com/openai/v1/chat/completions")
+        == "https://api.groq.com/openai/v1/chat/completions"
+    )
+
+
+def test_a_failing_llm_is_visible_in_the_answer(offline):
+    from dataclasses import replace
+
+    broken = replace(offline, llm_base_url="http://127.0.0.1:9/v1", llm_model="test-model", llm_api_key="x")
+    result = answer("الكشري كام سعرة؟", settings=broken)
+    assert result["engine"] == "grounded"  # the honest fallback
+    assert result["grounding"]["llm"]["configured"] is True
+    assert result["grounding"]["llm"]["used"] is False
+    assert result["grounding"]["llm"]["error"]
+
+
+def test_a_working_llm_is_labelled(offline, monkeypatch):
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model", llm_api_key="x")
+    monkeypatch.setattr(providers, "complete", lambda *a, **k: providers.LLMResult(text="إجابة من الموديل", status=200))
+    result = answer("الكشري كام سعرة؟", settings=enabled)
+    assert result["engine"] == "llm:test-model"
+    assert result["reply"] == "إجابة من الموديل"
+
+
+def test_health_reports_the_llm_endpoint_and_last_error(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.settings import get_settings
+
+    monkeypatch.setenv("HLAI_LLM_BASE_URL", "https://api.groq.com/openai/v1/")
+    monkeypatch.setenv("HLAI_LLM_MODEL", "openai/gpt-oss-120b")
+    monkeypatch.setenv("HLAI_LLM_API_KEY", "secret-key-value")
+    get_settings.cache_clear()
+    try:
+        body = TestClient(create_app()).get("/health").json()
+    finally:
+        get_settings.cache_clear()
+    assert body["chat_llm"] == "configured"
+    assert body["chat_llm_detail"]["endpoint"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert body["chat_llm_detail"]["model"] == "openai/gpt-oss-120b"
+    assert "secret-key-value" not in str(body)

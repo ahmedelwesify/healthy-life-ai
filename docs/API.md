@@ -143,6 +143,12 @@ Returns `reply`, `lang`, `intent` (`water`, `dish_calories`, `dish_info`, `plan`
 
 `profile` is optional but a water question needs it to return a personal number.
 
+When an LLM is configured but the call fails, the answer still comes back from the
+grounded engine and `grounding.llm` says why: `{"configured": true, "used": false,
+"error": "HTTP 400: ...", "status": 400, "url": "..."}`. `GET /health` reports the
+same under `chat_llm_detail` (model, base URL, the exact endpoint it will call, and
+the last error). The API key is never included.
+
 `intent` is `training` for an exercise question. The knowledge base has no workout
 plan, so the answer says so plainly and points at the two things it does cover
 (hydration during exercise, protein) instead of returning a nutrition note that
