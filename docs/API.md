@@ -133,7 +133,8 @@ Only `weight_kg` and `age_years` are required. Returns `drinking_water_l`,
 ```json
 {"message": "الكشري كام سعرة؟", "lang": null,
  "profile": {"weight_kg": 82, "age_years": 22, "sex": "male"},
- "include_log_context": true}
+ "include_log_context": true,
+ "history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
 ```
 
 Returns `reply`, `lang`, `intent` (`water`, `dish_calories`, `dish_info`, `plan`,
@@ -149,6 +150,18 @@ grounded engine and `grounding.llm` says why: `{"configured": true, "used": fals
 same under `chat_llm_detail` (model, base URL, the exact endpoint it will call, and
 the last error). The API key is never included.
 
+The coach answers ordinary questions, not only nutrition ones: sleep, focus, a bad
+day, general wellbeing. Nutrition numbers still come only from the service, and the
+answer never talks about context, notes or a knowledge base - if it cannot help, it
+says so in one sentence. A medical question, a medicine question and a disordered
+eating question never reach the model: they come back with `engine: "safety"` and a
+short, human answer that points at a doctor, a pharmacist or a psychologist.
+
+`history` is optional. Send the last few turns and a follow-up like "ساعدني" is read
+next to the question before it. Without `history`, the service remembers the last six
+turns for the caller's `X-User-Id` for thirty minutes, in memory only; callers that
+send no user id get no memory, because they share one anonymous bucket.
+
 `intent` is `training` for an exercise question. The knowledge base has no workout
 plan, so the answer says so plainly and points at the two things it does cover
 (hydration during exercise, protein) instead of returning a nutrition note that
@@ -163,6 +176,17 @@ meaningful words the chosen note contains. A question whose words no note covers
 gets the "not in the knowledge base" answer rather than a loose match: short
 colloquial questions ("الرز بينفع في الدايت؟", "المية بتاعتي كام", "عايز أخس
 بسرعة") are understood, and an unrelated one ("ما هو افضل بنك في مصر") is not.
+
+### `POST /v1/chat/welcome`
+
+```json
+{"name": "أحمد", "lang": null}
+```
+
+Returns `greeting` (the name is only used when the caller sends one, never guessed),
+`suggestions` (three questions a student can tap), `lang`, and `name`. Arabic by
+default, English when `lang` is `en`. Templated, so it is instant and identical every
+time, and costs no model call.
 
 ### `GET /v1/chat/topics`
 

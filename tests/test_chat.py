@@ -26,7 +26,9 @@ def test_dish_calories_are_grounded(offline):
 
 def test_medical_question_is_referred(offline):
     result = answer("عندي سكري أعمل نظام إيه؟", settings=offline)
-    assert "طبيب" in result["reply"] or "doctor" in result["reply"]
+    assert "دكتور" in result["reply"] or "doctor" in result["reply"]
+    assert result["engine"] == "safety"
+    assert result["blocked"] is False
 
 
 def test_eating_disorder_message_is_blocked(offline):
@@ -36,9 +38,11 @@ def test_eating_disorder_message_is_blocked(offline):
 
 
 def test_unknown_question_does_not_invent(offline):
+    from app.chat.engine import INTERNAL_PHRASES
+
     result = answer("zzz qqq", settings=offline)
     assert result["intent"] == "general"
-    assert "قاعدة المعلومات" in result["reply"] or "knowledge base" in result["reply"]
+    assert not any(phrase.lower() in result["reply"].lower() for phrase in INTERNAL_PHRASES)
 
 
 def test_retrieval_finds_the_right_document():
@@ -92,10 +96,13 @@ def test_a_training_question_says_it_is_not_covered(offline):
 
 
 def test_an_unrelated_question_still_gets_no_invented_answer(offline):
+    from app.chat.engine import INTERNAL_PHRASES
+
     for question in ("ما هو افضل بنك في مصر", "كيف اتعلم البرمجه"):
         result = answer(question, settings=offline)
         assert "knowledge" not in result["grounding"]
-        assert "قاعدة المعلومات" in result["reply"]
+        assert result["reply"].strip()
+        assert not any(phrase.lower() in result["reply"].lower() for phrase in INTERNAL_PHRASES)
 
 
 def test_llm_endpoint_join_handles_both_shapes():
@@ -215,3 +222,232 @@ def test_a_cloudflare_block_is_named_as_one(offline):
     assert result.text is None
     assert result.status == 403
     assert "Cloudflare" in result.error and "not the key" in result.error
+
+
+def test_a_general_question_gets_the_general_prompt(offline, monkeypatch):
+    """A sleep question is not a nutrition question, and must not be treated as one."""
+    from dataclasses import replace
+
+    from app.chat import engine, providers
+
+    seen = {}
+
+    def fake_complete(settings, messages, timeout=20.0):
+        seen["system"] = messages[0]["content"]
+        seen["user"] = messages[1]["content"]
+        return providers.LLMResult(text="نام قبل 12 بالليل وابعد عن الموبايل قبل النوم بنص ساعة.", status=200)
+
+    monkeypatch.setattr(providers, "complete", fake_complete)
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("ايه افضل وقت انام فيه؟", settings=enabled)
+
+    assert seen["system"] == engine.GENERAL_PROMPT
+    assert seen["system"] != engine.SYSTEM_PROMPT
+    assert result["engine"] == "llm:test-model"
+    assert "خارج النطاق" not in result["reply"]
+
+
+def test_a_dish_question_keeps_the_grounded_prompt(offline, monkeypatch):
+    """Nutrition numbers still come only from the service, so the strict prompt stays."""
+    from dataclasses import replace
+
+    from app.chat import engine, providers
+
+    seen = {}
+
+    def fake_complete(settings, messages, timeout=20.0):
+        seen["system"] = messages[0]["content"]
+        return providers.LLMResult(text="الكشري حوالي 555 سعرة في طبق 500 جرام.", status=200)
+
+    monkeypatch.setattr(providers, "complete", fake_complete)
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    answer("الكشري كام سعرة؟", settings=enabled)
+
+    assert seen["system"] == engine.SYSTEM_PROMPT
+    assert "Use ONLY the facts supplied in the context block" in seen["system"]
+
+
+def test_a_greeting_gets_a_real_reply_from_the_model(offline, monkeypatch):
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    monkeypatch.setattr(
+        providers, "complete", lambda *a, **k: providers.LLMResult(text="أهلاً بيك! عامل ايه النهاردة؟", status=200)
+    )
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("ازيك عامل ايه", settings=enabled)
+
+    assert result["intent"] == "greeting"
+    assert result["engine"] == "llm:test-model"
+    assert result["reply"] == "أهلاً بيك! عامل ايه النهاردة؟"
+
+
+def test_a_medical_question_never_reaches_the_model(offline, monkeypatch):
+    """The guardrail has to hold before the model, not inside it."""
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    def must_not_run(*args, **kwargs):
+        raise AssertionError("the model was called for a medical question")
+
+    monkeypatch.setattr(providers, "complete", must_not_run)
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    for question in ("عندي سكري أعمل نظام إيه؟", "عندي ضغط الدم عالي، آكل ايه؟"):
+        result = answer(question, settings=enabled)
+        assert result["engine"] == "safety"
+        assert result["intent"] == "safety_referral"
+
+
+def test_a_food_allergy_is_a_caution_not_a_refusal(offline):
+    result = answer("عندي حساسية من الفول، الفول كام سعرة؟", settings=offline)
+    assert result["intent"] != "safety_referral"
+    assert result["cautions"]
+    assert "allergy" in result["cautions"][0].lower()
+
+
+def test_welcome_greets_by_name_and_suggests_questions():
+    from app.chat.engine import welcome
+
+    arabic = welcome(name="أحمد")
+    assert "أحمد" in arabic["greeting"]
+    assert arabic["lang"] == "ar"
+    assert len(arabic["suggestions"]) == 3
+    assert all(s.strip() for s in arabic["suggestions"])
+
+    english = welcome(name="Ahmed")
+    assert "Ahmed" in english["greeting"]
+    assert english["lang"] == "en"
+    assert english["suggestions"] != arabic["suggestions"]
+
+
+def test_welcome_without_a_name_does_not_invent_one():
+    from app.chat.engine import welcome
+
+    for payload in (welcome(), welcome(name=None), welcome(name="   "), welcome(name="")):
+        assert payload["name"] is None
+        assert payload["greeting"]
+        assert "None" not in payload["greeting"]
+
+
+def test_welcome_takes_the_language_from_the_app():
+    from app.chat.engine import welcome
+
+    assert welcome(name="أحمد", lang="en")["lang"] == "en"
+    assert welcome(name="Ahmed", lang="ar")["lang"] == "ar"
+
+
+def test_welcome_caps_a_long_name():
+    from app.chat.engine import welcome
+
+    payload = welcome(name="x" * 200)
+    assert len(payload["name"]) <= 40
+
+
+def test_welcome_endpoint_answers(client):
+    body = client.post("/v1/chat/welcome", json={"name": "أحمد"}).json()
+    assert "أحمد" in body["greeting"]
+    assert body["suggestions"]
+
+
+def test_the_cold_medicine_exchange(offline):
+    """The exact exchange Ahmed tested: a medicine question, then a bare "help me"."""
+    from app.chat.engine import INTERNAL_PHRASES
+
+    first = answer("انا عندي برد اخد دوا اى", settings=offline)
+    assert first["engine"] == "safety"
+    assert first["intent"] == "safety_referral"
+    assert "دوا" in first["reply"]
+    assert "صيدلي" in first["reply"] or "دكتور" in first["reply"]
+    assert not any(phrase.lower() in first["reply"].lower() for phrase in INTERNAL_PHRASES)
+
+    second = answer(
+        "ساعدني",
+        settings=offline,
+        history=[
+            {"role": "user", "content": "انا عندي برد اخد دوا اى"},
+            {"role": "assistant", "content": first["reply"]},
+        ],
+    )
+    assert second["engine"] == "safety"
+    assert second["intent"] == "safety_referral"
+    assert second["reply"] == first["reply"]
+    assert not any(phrase.lower() in second["reply"].lower() for phrase in INTERNAL_PHRASES)
+
+
+def test_a_bare_follow_up_continues_the_previous_question(offline):
+    history = [
+        {"role": "user", "content": "الكشري كام سعرة؟"},
+        {"role": "assistant", "content": "حوالي 555 سعرة في 500 جرام."},
+    ]
+    result = answer("ساعدني", settings=offline, history=history)
+    assert result["intent"] == "dish_calories"
+    assert "555" in result["reply"]
+
+
+def test_a_bare_follow_up_with_no_history_is_harmless(offline):
+    result = answer("help", settings=offline)
+    assert result["reply"].strip()
+    assert result["intent"] in {"general", "greeting"}
+
+
+def test_a_reply_that_talks_about_context_is_replaced(offline, monkeypatch):
+    """The model must not tell the user what was or was not retrieved."""
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    prompts = []
+
+    def leaky(settings, messages, timeout=20.0):
+        prompts.append(messages[0]["content"])
+        return providers.LLMResult(text="عذراً، لا تتوفر معلومات في السياق عن ذلك.", status=200)
+
+    monkeypatch.setattr(providers, "complete", leaky)
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("ايه افضل وقت انام فيه؟", settings=enabled)
+
+    assert len(prompts) == 2  # it was asked again, plainly
+    assert result["engine"] == "grounded"
+    assert "السياق" not in result["reply"]
+    assert result["grounding"]["llm"]["used"] is False
+
+
+def test_a_clean_second_attempt_is_used(offline, monkeypatch):
+    from dataclasses import replace
+
+    from app.chat import providers
+
+    replies = iter(["معلش، السياق مش فيه حاجة عن ده.", "نام قبل 12 بالليل وابعد عن الموبايل قبل النوم بنص ساعة."])
+    monkeypatch.setattr(providers, "complete", lambda *a, **k: providers.LLMResult(text=next(replies), status=200))
+    enabled = replace(offline, llm_base_url="https://example.invalid/v1", llm_model="test-model")
+    result = answer("ايه افضل وقت انام فيه؟", settings=enabled)
+
+    assert result["engine"] == "llm:test-model"
+    assert "السياق" not in result["reply"]
+
+
+def test_a_follow_up_through_the_endpoint_uses_the_previous_turn(client):
+    from app.chat import memory
+
+    memory.clear()
+    headers = {"X-User-Id": "user-a"}
+    client.post("/v1/chat", json={"message": "الكشري كام سعرة؟"}, headers=headers)
+    result = client.post("/v1/chat", json={"message": "ساعدني"}, headers=headers).json()
+
+    assert result["intent"] == "dish_calories"
+    assert "555" in result["reply"]
+
+
+def test_chat_memory_never_crosses_users(client):
+    from app.chat import memory
+
+    memory.clear()
+    a, b = {"X-User-Id": "user-a"}, {"X-User-Id": "user-b"}
+    client.post("/v1/chat", json={"message": "الكشري كام سعرة؟"}, headers=a)
+
+    assert client.post("/v1/chat", json={"message": "ساعدني"}, headers=b).json()["intent"] != "dish_calories"
+    # Anonymous callers share one bucket, so nothing is remembered for them.
+    client.post("/v1/chat", json={"message": "الكشري كام سعرة؟"})
+    assert client.post("/v1/chat", json={"message": "ساعدني"}).json()["intent"] != "dish_calories"

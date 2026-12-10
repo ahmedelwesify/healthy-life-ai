@@ -21,7 +21,8 @@ MEDICAL_PATTERNS = [
     r"جراحة|surgery|عملية\s*جراحية|بعد العمليه",
     r"أنيميا|انيميا|anemi",
     r"الغدة|thyroid",
-    r"حساسية|allerg",
+    # A food allergy is a caution on the answer, not a reason to refuse the
+    # question: "عندي حساسية من الفول، الفول كام سعرة؟" still deserves an answer.
 ]
 
 EATING_DISORDER_PATTERNS = [
@@ -37,6 +38,15 @@ EXTREME_DIET_PATTERNS = [
     r"صيام\s*(10|14|20|30)\s*يوم",
 ]
 
+# "What medicine do I take for a cold" is not a medical history question, but it
+# is still not something this service answers. It gets its own short, human
+# refusal that says what to do instead, because a bare "not covered" leaves the
+# person with nothing.
+MEDICINE_PATTERNS = [
+    r"\bدوا\b|\bدواء\b|أخد ايه|اخد ايه|مسكن|بروفين|بانادول|أسبرين|اسبرين|مضاد حيوي",
+    r"\bmedicine\b|\bmedication\b|\bantibiotic|\bpainkiller|\bpanadol|\bibuprofen|\bparacetamol|\baspirin",
+]
+
 ALLERGY_NOTE = (
     "If you have a food allergy, check ingredients yourself: the catalog describes typical recipes, "
     "not the specific plate in front of you."
@@ -48,6 +58,7 @@ class SafetyCheck:
     referral: str | None
     cautions: list[str]
     blocked: bool = False
+    kind: str | None = None
 
 
 def check(message: str) -> SafetyCheck:
@@ -64,6 +75,7 @@ def check(message: str) -> SafetyCheck:
                 ),
                 cautions=[],
                 blocked=True,
+                kind="eating_disorder",
             )
 
     for pattern in MEDICAL_PATTERNS:
@@ -77,6 +89,19 @@ def check(message: str) -> SafetyCheck:
                 ),
                 cautions=[],
                 blocked=False,
+                kind="medical",
+            )
+
+    for pattern in MEDICINE_PATTERNS:
+        if re.search(pattern, text):
+            return SafetyCheck(
+                referral=(
+                    "I cannot recommend a medicine. For a cold: rest, warm fluids and light food, and if it "
+                    "gets worse or lasts more than a week, see a doctor or ask a pharmacist."
+                ),
+                cautions=[],
+                blocked=False,
+                kind="medicine",
             )
 
     for pattern in EXTREME_DIET_PATTERNS:
