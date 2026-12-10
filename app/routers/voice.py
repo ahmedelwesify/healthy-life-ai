@@ -100,24 +100,31 @@ async def log_voice(
     if parsed.action == "water" and parsed.ml:
         total = store.add_water(parsed.ml, day, user_id=user_id)
         result["logged"] = {"type": "water", "ml": parsed.ml, "day_total_ml": total}
-    elif parsed.action == "meal" and parsed.dish_id and parsed.grams:
-        dish = get_dish(parsed.dish_id)
-        if dish is None:
-            raise HTTPException(status_code=422, detail=f"Parsed dish not in catalog: {parsed.dish_id}")
-        nutrition = dish.nutrition(parsed.grams)
-        entry = store.add_meal(
-            dish_id=dish.id,
-            name_en=dish.name_en,
-            grams=parsed.grams,
-            nutrition=nutrition,
-            day=day,
-            source="voice",
-            confidence=parsed.confidence,
-            user_id=user_id,
-        )
+    elif parsed.action == "meal" and parsed.items:
+        # Every food the sentence named is written, not only the first: one spoken
+        # sentence is often a whole meal.
+        entries = []
+        for item in parsed.items:
+            dish = get_dish(item.dish_id)
+            if dish is None:
+                raise HTTPException(status_code=422, detail=f"Parsed dish not in catalog: {item.dish_id}")
+            entries.append(
+                store.add_meal(
+                    dish_id=dish.id,
+                    name_en=dish.name_en,
+                    grams=item.grams,
+                    nutrition=item.nutrition,
+                    day=day,
+                    source="voice",
+                    confidence=parsed.confidence,
+                    user_id=user_id,
+                )
+            )
         result["logged"] = {
             "type": "meal",
-            "entry": entry,
+            # "entry" stays for clients that read one line; "entries" is all of them.
+            "entry": entries[0],
+            "entries": entries,
             "day_totals": store.day_summary(day, user_id=user_id),
         }
     return result

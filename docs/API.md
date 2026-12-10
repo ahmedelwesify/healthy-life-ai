@@ -143,6 +143,21 @@ Returns `reply`, `lang`, `intent` (`water`, `dish_calories`, `dish_info`, `plan`
 
 `profile` is optional but a water question needs it to return a personal number.
 
+`intent` is `training` for an exercise question. The knowledge base has no workout
+plan, so the answer says so plainly and points at the two things it does cover
+(hydration during exercise, protein) instead of returning a nutrition note that
+merely mentions exercise.
+
+A bare topic word (`habits`, `عادات`, `myths`, `weight`) returns that topic's notes
+as a numbered list of their questions, with `grounding.topic` and
+`grounding.documents` naming them; ask about one to get its answer.
+
+`grounding` also carries `knowledge.coverage`, the share of the question's
+meaningful words the chosen note contains. A question whose words no note covers
+gets the "not in the knowledge base" answer rather than a loose match: short
+colloquial questions ("الرز بينفع في الدايت؟", "المية بتاعتي كام", "عايز أخس
+بسرعة") are understood, and an unrelated one ("ما هو افضل بنك في مصر") is not.
+
 ### `GET /v1/chat/topics`
 
 ---
@@ -189,14 +204,32 @@ on purpose.
 {
   "transcription": {"text": "اكلت نص طبق كشري", "backend": "faster_whisper", "model": "small", "language": "ar"},
   "parsed": {"action": "meal", "dish_id": "koshari", "grams": 250, "ml": null,
-             "quantity_source": "spoken", "confidence": 0.85,
+             "quantity_source": "spoken", "quantity_basis": "قال: نص طبق",
+             "quantity_is_estimate": false, "confidence": 0.85,
              "needs_clarification": false, "message_ar": "...", "message_en": "...",
              "nutrition": {"grams": 250.0, "kcal": 277.5, "protein_g": 11.3,
                            "carbs_g": 47.5, "fat_g": 5.5, "fiber_g": 6.3,
-                           "sugar_g": 5.0, "sodium_mg": 650.0}},
-  "logged": {"type": "meal", "entry": {"...": "..."}, "day_totals": {"...": "..."}}
+                           "sugar_g": 5.0, "sodium_mg": 650.0},
+             "items": [{"dish_id": "koshari", "dish_name": "Koshari", "grams": 250,
+                        "quantity_source": "spoken", "quantity_basis": "قال: نص طبق",
+                        "quantity_is_estimate": false, "nutrition": {"...": "..."}}],
+             "totals": {"grams": 250.0, "kcal": 277.5, "protein_g": 11.3}},
+  "logged": {"type": "meal", "entry": {"...": "..."}, "entries": [{"...": "..."}],
+             "day_totals": {"...": "..."}}
 }
 ```
+
+One sentence can name more than one food ("اكلت طعمية وعيش وفول"): `parsed.items` lists
+every food named, in the order spoken, and every one of them is written to the log
+(`logged.entries`). `parsed.dish_id`, `grams` and `nutrition` repeat the first item so a
+client that reads one dish keeps working, and `parsed.totals` adds them up.
+
+A quantity is never presented as the user's unless the sentence gave one.
+`quantity_source` is `spoken` when it did (a portion word, a number, a dual form) and
+`estimate` when it did not; then `grams` is the catalog's typical portion,
+`quantity_basis` says so, and `quantity_is_estimate` is true. The message says
+"تقديري" next to every estimated weight. For water, `quantity_source` is `spoken`
+or `default` (one glass) as before.
 
 `dry_run=true` returns `logged: null`, so the app can show "I heard ... - confirm?" before
 writing. With no speech-to-text configured the route returns 503 and names the variable.
@@ -207,6 +240,8 @@ The parser alone; same output as `parsed` above.
 `parsed.nutrition` carries the catalog's numbers for the portion that was parsed, in the
 same shape `/food/predict` returns, so a client can log a typed meal without calling
 another route. It is `null` for water and for anything the parser could not name.
+`parsed.items` and `parsed.totals` are filled the same way as above when the text names
+several foods.
 
 ### `POST /v1/daily-plan`
 What is left today and one dish that closes the gap.

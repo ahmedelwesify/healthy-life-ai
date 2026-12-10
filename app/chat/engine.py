@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 
 from app.chat import providers, safety
-from app.chat.retrieval import documents, retrieve
+from app.chat.retrieval import best, documents, documents_for_topic, retrieve, topic_for
 from app.data.catalog import Dish, search, search_scored
 from app.food.scoring import health_score
 from app.settings import Settings
@@ -29,7 +29,13 @@ ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 WATER_RE = re.compile(r"\bماء\b|\bأشرب\b|\bاشرب\b|\bشربت\b|\bبشرب\b|\bسوائل\b|\bwater\b|hydrat|\bdrink", re.I)
 # "مية" is Egyptian for both "water" and "a hundred" (مية جرام = 100 g), so it only
 # counts as water next to a drink verb or a liquid unit.
-MIYA_RE = re.compile(r"\bمي(ة|اه)\b", re.I)
+# No leading \b: "المية" carries the definite article, and an Arabic word
+# boundary does not fall between "ال" and "مية".
+MIYA_RE = re.compile(r"مي(ة|ه|اه)\b", re.I)
+# "مية جرام" is a hundred grams, not water.
+MASS_RE = re.compile(r"جرام|\bجم\b|كيلو|\bgram|\d\s*g\b", re.I)
+# "القهوة بتحسب من المية؟" is a question about coffee, and the caffeine note owns it.
+CAFFEINE_RE = re.compile(r"قهوة|قهوه|شاي|كافيين|coffee|tea|caffeine", re.I)
 DRINK_CONTEXT_RE = re.compile(
     r"شرب|أشرب|اشرب|بشرب|كوباية|كوبايه|كوب\b|لتر|ازازة|قزازة|بريزة|\bمج\b|glass|cup|drank|drink",
     re.I,
@@ -39,6 +45,25 @@ PROGRESS_RE = re.compile(r"تقدمي|وزني|نزلت|خسيت|زودت|progre
 SWAP_RE = re.compile(r"بديل|أحسن من|احسن من|swap|healthier|أخف من|اخف من", re.I)
 CALORIE_RE = re.compile(r"سعر|كالوري|calorie|kcal|كام", re.I)
 GREETING_RE = re.compile(r"^(hi|hello|hey|سلام|أهلا|اهلا|ازيك|إزيك|صباح|مساء)\b", re.I)
+# Training and exercise. The knowledge base has no workout plan, only how much to
+# drink during a workout, so these questions get an honest "not covered" answer
+# instead of a nutrition note that happens to mention exercise.
+TRAINING_RE = re.compile(
+    r"تمرين|تمارين|اتمرن|أتمرن|هتمرن|بتمرن|جيم|رياضة|رياضه|كارديو|حديد|\bجري\b|\bمشي\b|"
+    r"\bworkout|workouts|training|\bgym\b|cardio|exercise|\brun\b|\brunning\b|\bwalk\b|\bwalking\b",
+    re.I,
+)
+
+TOPIC_LABELS = {
+    "dish": ("الأطباق", "dishes"),
+    "water": ("المية", "water"),
+    "macros": ("الماكروز", "macros"),
+    "habits": ("العادات", "habits"),
+    "myths": ("الخرافات", "myths"),
+    "ramadan": ("رمضان", "Ramadan"),
+    "safety": ("الأمان", "safety"),
+    "weight": ("الوزن", "weight"),
+}
 
 
 def detect_lang(text: str, requested: str | None = None) -> str:
@@ -54,7 +79,13 @@ def detect_lang(text: str, requested: str | None = None) -> str:
 def _mentions_water(message: str) -> bool:
     if WATER_RE.search(message):
         return True
-    return bool(MIYA_RE.search(message) and DRINK_CONTEXT_RE.search(message))
+    if not MIYA_RE.search(message):
+        return False
+    if CAFFEINE_RE.search(message) and not DRINK_CONTEXT_RE.search(message):
+        return False
+    # "مية" alone is water ("المية بتاعتي كام"); next to a mass unit it is a
+    # hundred grams, which the dish branch handles.
+    return bool(DRINK_CONTEXT_RE.search(message)) or not MASS_RE.search(message)
 
 
 def _intent(message: str) -> str:
@@ -62,6 +93,8 @@ def _intent(message: str) -> str:
         return "greeting"
     if _mentions_water(message):
         return "water"
+    if TRAINING_RE.search(message):
+        return "training"
     if PLAN_RE.search(message):
         return "plan"
     if PROGRESS_RE.search(message):
@@ -180,7 +213,7 @@ def _grounded_answer(
         docs = retrieve(message, k=2)
         if docs:
             doc = docs[0][0]
-            grounding["knowledge"] = doc.id
+            grounding["knowledge"] = {"id": doc.id}
             return doc.answer(lang), grounding, list(doc.sources)
 
     if intent in {"dish_calories", "dish_info"}:
@@ -258,12 +291,58 @@ def _grounded_answer(
             [],
         )
 
-    docs = [(d, s) for d, s in retrieve(message, k=3) if s >= 3.0]
-    if docs:
-        doc, score = docs[0]
-        grounding["knowledge"] = {"id": doc.id, "score": score}
-        text = doc.answer(lang)
-        return text, grounding, list(doc.sources)
+    if intent == "training":
+        related = [doc for doc in (documents_for_topic("water") + documents_for_topic("macros"))
+                   if "exercise" in {t.lower() for t in doc.tags} or "تمرين" in doc.tags]
+        if lang == "ar":
+            reply = (
+                "مفيش عندي خطة تمارين في قاعدة المعلومات، ومش هألفلك واحدة من غير مصدر. "
+                "اللي عندي عن الرياضة حاجتين بس: كمية المية اللي تشربها أثناء التمرين، "
+                "وكمية البروتين اللي بيساعد العضل. تحب أسألك عن أي واحدة فيهم؟"
+            )
+        else:
+            reply = (
+                "I do not have a training plan in the knowledge base, and I will not invent one. "
+                "What I do have about exercise is two things: how much to drink during a workout, "
+                "and how much protein supports muscle. Ask me about either."
+            )
+        grounding["not_covered"] = "training_plan"
+        sources: list[dict] = []
+        for doc in related:
+            grounding.setdefault("related", []).append(doc.id)
+            for source in doc.sources:
+                if source not in sources:
+                    sources.append(source)
+        return reply, grounding, sources[:4]
+
+    topic = topic_for(message) if intent == "general" else None
+    if topic:
+        notes = documents_for_topic(topic)
+        if notes:
+            label_ar, label_en = TOPIC_LABELS.get(topic, (topic, topic))
+            grounding["topic"] = topic
+            grounding["documents"] = [doc.id for doc in notes]
+            if lang == "ar":
+                lines = [f"في موضوع «{label_ar}» عندي {len(notes)} ملاحظة من مصادر. دي أسئلتها:"]
+                lines += [f"{index}. {doc.question_ar}" for index, doc in enumerate(notes[:6], start=1)]
+                lines.append("اسألني عن أي واحدة بالتفصيل.")
+                reply = "\n".join(lines)
+            else:
+                lines = [f"On {label_en} I have {len(notes)} sourced notes. Their questions are:"]
+                lines += [f"{index}. {doc.question_en}" for index, doc in enumerate(notes[:6], start=1)]
+                lines.append("Ask me about any of them and I will give you the answer with its source.")
+                reply = "\n".join(lines)
+            sources = []
+            for doc in notes:
+                for source in doc.sources:
+                    if source not in sources:
+                        sources.append(source)
+            return reply, grounding, sources[:5]
+
+    found = best(message)
+    if found:
+        grounding["knowledge"] = {"id": found.doc.id, "score": found.score, "coverage": found.coverage}
+        return found.doc.answer(lang), grounding, list(found.doc.sources)
 
     if lang == "ar":
         return (

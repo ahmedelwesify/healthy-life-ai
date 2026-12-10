@@ -9,6 +9,11 @@ record.
 Handles: Egyptian colloquial verbs, Arabic-Indic digits, numbers written as words
 (واحد .. عشرة, عشرين, نص, ربع, كوبايتين, كوبين), portion words (طبق, ساندوتش, كوباية,
 لتر, مل), and both "أكلت" and "شربت" in one sentence.
+
+A sentence can name more than one food ("اكلت طعمية وعيش وفول") and every food named
+is returned in ``items``. A quantity is only marked as spoken when the sentence
+actually gave one; otherwise the portion is the catalog's typical portion, flagged
+as an estimate with its basis, so nothing is presented as the user's own number.
 """
 
 from __future__ import annotations
@@ -49,17 +54,55 @@ UNIT_ML: dict[str, float] = {
 PORTION_MULTIPLIER: dict[str, float] = {
     "نص طبق": 0.5, "نصف طبق": 0.5, "طبق صغير": 0.7, "طبق كبير": 1.3,
     "ساندوتش": 0.6, "ساندوتشين": 1.2, "حتة": 0.5, "حته": 0.5, "لقمة": 0.2,
+    # Last, so the more specific phrases above win: "طبق" on its own is one
+    # typical plate, which is what the catalog's portion already is.
+    "طبق": 1.0, "plate": 1.0, "bowl": 1.0,
 }
+
+
+@dataclass
+class ParsedItem:
+    """One food named in the sentence, with the portion that goes with it."""
+
+    dish_id: str
+    name_ar: str
+    name_en: str
+    grams: float
+    # spoken: the sentence gave a quantity or portion. estimate: it did not, so
+    # this is the catalog's typical portion and the caller must show it as one.
+    quantity_source: str
+    quantity_basis: str
+    nutrition: dict
+
+    @property
+    def is_estimate(self) -> bool:
+        return self.quantity_source != "spoken"
+
+    def as_dict(self) -> dict:
+        return {
+            "dish_id": self.dish_id,
+            "dish_name": self.name_en,
+            "dish_name_ar": self.name_ar,
+            "grams": self.grams,
+            "quantity_source": self.quantity_source,
+            "quantity_basis": self.quantity_basis,
+            "quantity_is_estimate": self.is_estimate,
+            "nutrition": self.nutrition,
+        }
 
 
 @dataclass
 class ParsedLog:
     action: str  # meal | water | unknown
+    # The first food named, kept at the top level so an existing client that reads
+    # one dish keeps working. ``items`` holds every food the sentence named.
     dish_id: str | None = None
     dish_name: str | None = None
     grams: float | None = None
     ml: float | None = None
-    quantity_source: str | None = None  # spoken | default | unit
+    quantity_source: str | None = None  # spoken | estimate | default
+    quantity_basis: str | None = None
+    quantity_is_estimate: bool = False
     confidence: float = 0.0
     needs_clarification: bool = False
     message_ar: str = ""
@@ -68,6 +111,8 @@ class ParsedLog:
     # Nutrition for the portion above, in the same shape /food/predict returns.
     # None for water and for anything the parser could not name.
     nutrition: dict | None = None
+    items: list[ParsedItem] = field(default_factory=list)
+    totals: dict | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -77,12 +122,16 @@ class ParsedLog:
             "grams": self.grams,
             "ml": self.ml,
             "quantity_source": self.quantity_source,
+            "quantity_basis": self.quantity_basis,
+            "quantity_is_estimate": self.quantity_is_estimate,
             "confidence": round(self.confidence, 2),
             "needs_clarification": self.needs_clarification,
             "message_ar": self.message_ar,
             "message_en": self.message_en,
             "matched": self.matched,
             "nutrition": self.nutrition,
+            "items": [item.as_dict() for item in self.items],
+            "totals": self.totals,
         }
 
 
@@ -167,70 +216,163 @@ def parse_water(text: str) -> ParsedLog | None:
     return None
 
 
+def _named_dishes(normalized: str, tokens: list[str]):
+    """Every catalog dish the sentence names, in the order it was spoken."""
+
+    found: list[tuple[int, object]] = []
+    seen: set[str] = set()
+    for score, dish in search_scored(normalized, limit=12):
+        if score < 2.0 or dish.id in seen:
+            continue
+        position: int | None = None
+        for name in (dish.name_ar, dish.name_en):
+            normalised_name = normalize(name)
+            if normalised_name and normalised_name in normalized:
+                first = normalised_name.split()[0]
+                position = tokens.index(first) if first in tokens else normalized.find(normalised_name)
+                break
+        if position is None:
+            # A short form, and possibly with a conjunction stuck to it: "وعيش" for
+            # "عيش بلدي", "وفول" for "فول مدمس".
+            for name in (dish.name_ar, dish.name_en):
+                for piece in normalize(name).split():
+                    if len(piece) <= 2:
+                        continue
+                    for index, token in enumerate(tokens):
+                        if piece in token:
+                            position = index
+                            break
+                    if position is not None:
+                        break
+                if position is not None:
+                    break
+        if position is None:
+            continue
+        seen.add(dish.id)
+        found.append((position, dish))
+    found.sort(key=lambda item: item[0])
+    return found
+
+
+def _portion(tokens: list[str], index: int, lower: int, upper: int) -> tuple[float, str, str]:
+    """The multiplier for one dish, and where it came from.
+
+    Returns (multiplier, source, basis). ``source`` is "spoken" only when the
+    sentence itself carried a quantity or a portion word for this dish; otherwise
+    the caller must present the result as an estimate.
+    """
+
+    window = tokens[max(lower, index - 4) : min(upper, index + 3)]
+    # Dual forms carry the number inside the word ("طبقين" = two plates), so they
+    # are read before the phrase list, where "طبق" would otherwise match them.
+    for token in window:
+        if token in DUAL_WORDS:
+            return DUAL_WORDS[token] * 0.9, "spoken", f"قال: {token}"
+    for phrase, value in PORTION_MULTIPLIER.items():
+        words = phrase.split()
+        if len(words) == 1:
+            if words[0] in window:
+                return value, "spoken", f"قال: {phrase}"
+            continue
+        for start in range(len(window) - len(words) + 1):
+            if window[start : start + len(words)] == words:
+                return value, "spoken", f"قال: {phrase}"
+    for token in window:
+        if token in {"نص", "نصف"}:
+            return 0.5, "spoken", "قال: نص"
+        if token in NUMBER_WORDS:
+            return NUMBER_WORDS[token], "spoken", f"قال: {token}"
+    return 1.0, "estimate", "الحصة المعتادة في الكتالوج، مش رقم قاله المستخدم"
+
+
+def _join_items(items: list[ParsedItem], lang: str) -> str:
+    parts = []
+    for item in items:
+        name = item.name_ar if lang == "ar" else item.name_en
+        grams = f"{item.grams:.0f}"
+        if item.is_estimate:
+            parts.append(f"{name} (تقديري {grams} جرام)" if lang == "ar" else f"{name} (estimated {grams} g)")
+        else:
+            parts.append(f"{name} ({item.quantity_basis.replace('قال: ', '')}، {grams} جرام)" if lang == "ar" else f"{name} ({grams} g, as you said)")
+    return "، ".join(parts) if lang == "ar" else ", ".join(parts)
+
+
 def parse_meal(text: str) -> ParsedLog | None:
     normalized = normalize(text)
-    scored = [(score, dish) for score, dish in search_scored(normalized, limit=4) if score >= 2.0]
-    if not scored:
+    tokens = normalized.split()
+    named = _named_dishes(normalized, tokens)
+    if not named:
         return None
 
-    # When two dishes are named ("فول وطعمية"), the one spoken first is usually the
-    # main item, so position in the sentence breaks the tie.
-    def _position(item):
-        _, candidate = item
-        positions = []
-        for name in (candidate.name_ar, candidate.name_en):
-            index = normalized.find(normalize(name))
-            if index >= 0:
-                positions.append(index)
-            for token in normalize(name).split():
-                token_index = normalized.find(token)
-                if len(token) > 2 and token_index >= 0:
-                    positions.append(token_index)
-        return min(positions) if positions else 10_000
+    items: list[ParsedItem] = []
+    matched: list[str] = []
+    for order, (position, dish) in enumerate(named):
+        lower = named[order - 1][0] + 1 if order else 0
+        upper = named[order + 1][0] if order + 1 < len(named) else len(tokens)
+        multiplier, source, basis = _portion(tokens, position, lower, upper)
+        grams = float(round(dish.typical_portion_g * multiplier))
+        items.append(
+            ParsedItem(
+                dish_id=dish.id,
+                name_ar=dish.name_ar,
+                name_en=dish.name_en,
+                grams=grams,
+                quantity_source=source,
+                quantity_basis=basis,
+                nutrition=dish.nutrition(grams),
+            )
+        )
+        matched.append(dish.id)
+        if source == "spoken":
+            matched.append(basis.replace("قال: ", ""))
 
-    scored.sort(key=lambda item: (-item[0], _position(item)))
-    score, dish = scored[0]
+    totals = {
+        key: round(sum(item.nutrition[key] for item in items), 1)
+        for key in ("grams", "kcal", "protein_g", "carbs_g", "fat_g", "fiber_g", "sugar_g", "sodium_mg")
+    }
+    estimates = [item for item in items if item.is_estimate]
 
+    if len(items) == 1:
+        item = items[0]
+        if item.is_estimate:
+            message_ar = (
+                f"سجلت {item.name_ar}، والوزن تقديري {item.grams:.0f} جرام "
+                f"(الحصة المعتادة في الكتالوج). عدّله لو الكمية مختلفة."
+            )
+            message_en = (
+                f"Logged {item.name_en}, estimated at {item.grams:.0f} g "
+                f"(the catalog's typical portion). Correct it if your portion was different."
+            )
+        else:
+            message_ar = f"سجلت {item.name_ar} {item.grams:.0f} جرام."
+            message_en = f"Logged {item.name_en}, {item.grams:.0f} g."
+    else:
+        count = len(items)
+        message_ar = f"سجلت {count} أكلات: {_join_items(items, 'ar')}."
+        message_en = f"Logged {count} foods: {_join_items(items, 'en')}."
+        if estimates:
+            message_ar += " اللي مكتوب جنبه «تقديري» وزنه من الحصة المعتادة في الكتالوج، مش رقم قلته؛ عدّله لو مختلف."
+            message_en += (
+                " The ones marked estimated use the catalog's typical portion, not a number you said; "
+                "correct any that were different."
+            )
 
-    multiplier = 1.0
-    source = "default"
-    matched = [dish.id]
-    for phrase, value in PORTION_MULTIPLIER.items():
-        if phrase in normalized:
-            multiplier = value
-            source = "spoken"
-            matched.append(phrase)
-            break
-    if source == "default":
-        # "طبقين كشري", "نص" anywhere near the dish
-        tokens = normalized.split()
-        for token in tokens:
-            if token in DUAL_WORDS:
-                multiplier = DUAL_WORDS[token] * 0.9
-                source = "spoken"
-                matched.append(token)
-                break
-            if token in {"نص", "نصف"}:
-                multiplier = 0.5
-                source = "spoken"
-                matched.append(token)
-                break
-
-    grams = round(dish.typical_portion_g * multiplier)
-    confidence = 0.85 if score >= 3.0 else 0.7
+    first = items[0]
     return ParsedLog(
         action="meal",
-        dish_id=dish.id,
-        dish_name=dish.name_en,
-        grams=grams,
-        quantity_source=source,
-        confidence=confidence,
-        message_ar=f"سجلت {dish.name_ar} حوالي {grams} جرام.",
-        message_en=f"Logged {dish.name_en}, about {grams} g.",
+        dish_id=first.dish_id,
+        dish_name=first.name_en,
+        grams=first.grams,
+        quantity_source=first.quantity_source,
+        quantity_basis=first.quantity_basis,
+        quantity_is_estimate=first.is_estimate,
+        confidence=0.85 if len(items) == 1 else 0.8,
+        message_ar=message_ar,
+        message_en=message_en,
         matched=matched,
-        # The catalog already holds per-100 g numbers for every dish it can name,
-        # so a caller never has to guess calories for a meal it parsed.
-        nutrition=dish.nutrition(grams),
+        nutrition=first.nutrition,
+        items=items,
+        totals=totals,
     )
 
 

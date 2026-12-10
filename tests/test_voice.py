@@ -104,3 +104,42 @@ def test_suffix_falls_back_to_the_declared_type_then_wav():
 
     assert suffix_for(b"\x00\x01\x02\x03", "audio/ogg; codecs=opus") == ".ogg"
     assert suffix_for(b"\x00\x01\x02\x03", None) == ".wav"
+
+
+def test_every_food_in_one_sentence_is_parsed():
+    result = parse("اكلت طعمية وعيش وفول")
+    ids = [item.dish_id for item in result.items]
+    assert ids == ["taameya", "baladi_bread", "ful_medames"]
+    assert result.dish_id == "taameya"  # the first stays at the top level
+    assert result.totals["kcal"] == sum(item.nutrition["kcal"] for item in result.items)
+
+
+def test_no_quantity_means_a_flagged_estimate():
+    result = parse("اكلت طعمية وعيش وفول")
+    for item in result.items:
+        assert item.quantity_source == "estimate"
+        assert item.is_estimate is True
+        assert "الكتالوج" in item.quantity_basis
+        # the catalog's typical portion, not a number the user said
+        assert item.grams == get_dish(item.dish_id).typical_portion_g
+    assert result.quantity_is_estimate is True
+    assert "تقديري" in result.message_ar
+
+
+def test_a_spoken_quantity_is_used_and_not_marked_as_an_estimate():
+    result = parse("اكلت نص طبق كشري وطعمية")
+    koshari, taameya = result.items
+    assert koshari.dish_id == "koshari"
+    assert koshari.grams == 250
+    assert koshari.quantity_source == "spoken"
+    assert koshari.is_estimate is False
+    # the half plate belongs to the koshari, not to the taameya after it
+    assert taameya.dish_id == "taameya"
+    assert taameya.is_estimate is True
+
+
+def test_voice_parse_returns_every_food(client):
+    response = client.post("/v1/voice/parse", json={"text": "اكلت طعمية وعيش وفول"}).json()
+    assert len(response["items"]) == 3
+    assert response["totals"]["grams"] == sum(item["grams"] for item in response["items"])
+    assert all(item["quantity_is_estimate"] for item in response["items"])
