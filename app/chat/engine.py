@@ -18,8 +18,8 @@ from __future__ import annotations
 import re
 
 from app.chat import providers, safety
-from app.chat.retrieval import best, documents, documents_for_topic, retrieve, topic_for
-from app.data.catalog import Dish, search, search_scored
+from app.chat.retrieval import best, content_tokens, documents, documents_for_topic, match, retrieve, topic_for
+from app.data.catalog import Dish, search, search_named, search_scored
 from app.food.scoring import health_score
 from app.settings import Settings
 from app.water.model import compute as compute_water
@@ -44,7 +44,7 @@ PLAN_RE = re.compile(r"خط(ة|ه)|نظام\s*غذائ|وجبات|meal\s*plan|di
 PROGRESS_RE = re.compile(r"تقدمي|وزني|نزلت|خسيت|زودت|progress|my weight|plateau|ثبات", re.I)
 SWAP_RE = re.compile(r"بديل|أحسن من|احسن من|swap|healthier|أخف من|اخف من", re.I)
 CALORIE_RE = re.compile(r"سعر|كالوري|calorie|kcal|كام", re.I)
-GREETING_RE = re.compile(r"^(hi|hello|hey|سلام|أهلا|اهلا|ازيك|إزيك|صباح|مساء)\b", re.I)
+GREETING_RE = re.compile(r"^(hi|hello|hey|السلام عليكم|سلام عليكم|سلام|أهلا|اهلا|ازيك|إزيك|صباح|مساء)\b", re.I)
 # Training and exercise. The knowledge base has no workout plan, only how much to
 # drink during a workout, so these questions get an honest "not covered" answer
 # instead of a nutrition note that happens to mention exercise.
@@ -88,8 +88,25 @@ def _mentions_water(message: str) -> bool:
     return bool(DRINK_CONTEXT_RE.search(message)) or not MASS_RE.search(message)
 
 
+def _is_greeting(message: str) -> bool:
+    """A greeting on its own, not a greeting with a question after it.
+
+    "سلام عليكم، الكشري كام سعرة؟" opens with a greeting and then asks something;
+    reading it as a greeting threw the question away and answered "أهلاً".
+    """
+
+    text = message.strip()
+    found = GREETING_RE.match(text)
+    if not found:
+        return False
+    rest = text[found.end() :].strip(" .,!?:;،؛-")
+    # "ازيك عامل ايه" is still only a greeting; anything with a topic of its own,
+    # or that a note answers, is a question that happens to open with hello.
+    return not _has_own_topic(rest) and best(rest) is None
+
+
 def _intent(message: str) -> str:
-    if GREETING_RE.search(message.strip()):
+    if _is_greeting(message):
         return "greeting"
     if _mentions_water(message):
         return "water"
@@ -103,7 +120,7 @@ def _intent(message: str) -> str:
         return "swap"
     # Only treat a dish as named when a token really matched a dish name
     # (score >= 2), not when the user said "protein" and a tag matched.
-    named = [item for item in search_scored(message, limit=1) if item[0] >= 2.0]
+    named = [item for item in search_named(message, limit=1) if item[0] >= 2.0]
     if named and CALORIE_RE.search(message):
         return "dish_calories"
     if named:
@@ -144,13 +161,16 @@ def _has_own_topic(message: str) -> bool:
         or SWAP_RE.search(message)
     ):
         return True
-    return any(score >= 2.0 for score, _ in search_scored(message, limit=1))
+    return any(score >= 2.0 for score, _ in search_named(message, limit=1))
 
 
 def _previous_question(history: list[dict]) -> str | None:
     for turn in reversed(history or []):
         if turn.get("role") == "user" and turn.get("content"):
-            return str(turn["content"])
+            # A history the app sends back carries the log block inside the
+            # message; merging a follow-up with that would put "water, food,
+            # sleep" back into the question.
+            return split_appended_context(str(turn["content"]))[0]
     return None
 
 
@@ -657,7 +677,11 @@ def answer(
             if relevant:
                 context_lines.append(f"- {relevant.doc.id}: {relevant.doc.answer(language)}")
         else:
-            context_lines += [f"- {d.id}: {d.answer(language)}" for d, _ in retrieve(question, k=3)]
+            context_lines += [
+                f"- {item.doc.id}: {item.doc.answer(language)}"
+                for item in match(question, k=3)
+                if item.weight >= 0.5
+            ]
         if grounding:
             context_lines.append(f"- computed service data: {grounding}")
         person = (profile or {}).get("name")

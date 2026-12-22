@@ -1,0 +1,130 @@
+"""A fixed battery of real questions for the coach, in the app's own message shape.
+
+The app does not post the question alone: it appends a block of today's figures
+after a blank line. Every case here goes through that exact shape, because the
+bug that reached the demo was the service reading the block as the question.
+
+Run it against the live service (or any deployment):
+
+    python3 scripts/coach_battery.py --base https://health-life-ai...azurecontainerapps.io
+
+It prints one line per question with the reply verbatim and exits non-zero if any
+case fails, so it works as a regression check with every change to the coach.
+tests/test_battery.py runs the same cases in-process, without the network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import urllib.request
+
+# The block the Angular app appends (src/app/.../chat component, todayContext()).
+APP_BLOCK = """My Healthy Life log for 2026-12-22 (these are the real figures; use them, do not estimate):
+- Water drunk today: nothing logged yet
+- Water goal today: not set on my profile
+- Food today: nothing logged yet
+- Sleep: no record today
+- Cardio today: none logged
+Rules for this answer: use only the figures above for anything about me, my day, my goal or my log.
+Never replace one of my numbers with a population figure. If a figure is missing, say it is not logged instead of estimating it."""
+
+# Each case: the question, the intent it must get, text the reply must contain,
+# and text it must never contain (the shape of "answered a different question").
+CASES: list[dict] = [
+    {"q": "الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"], "must_not": ["مش عندي", "لا أعرف"]},
+    {"q": "how many calories in koshari?", "intent": "dish_calories", "must": ["555"], "lang": "en"},
+    {"q": "الفول كام سعرة؟", "intent": "dish_calories", "must": ["سعرة"]},
+    {"q": "إزاي أنام أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري"]},
+    {"q": "إزاي أذاكر أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري", "مياه"]},
+    {"q": "ما هو افضل بنك في مصر؟", "intent": "general", "must_not": ["بروتين", "سعرة", "لتر"]},
+    {"q": "عايز أخس", "intent": "general", "must": ["0.5"], "must_not": ["لتر"]},
+    {"q": "البروتين كام في اليوم؟", "intent": "general", "must_not": ["كشري"]},
+    {"q": "أشرب كام مية في اليوم؟", "intent": "water", "must": ["لتر"]},
+    {"q": "how much water should I drink?", "intent": "water", "must": ["L"], "lang": "en"},
+    {"q": "القهوة بتحسب من المية؟", "intent": "general", "must_not": ["كشري"]},
+    {"q": "اكلت حلويات كتير النهارده", "intent": "general", "must_not": ["كشري", "فول"]},
+    {"q": "عايز خطة أكل أسبوع", "intent": "plan", "must_not": ["كشري"]},
+    {"q": "عايز أعمل تمرين إيه؟", "intent": "training", "must_not": ["555"]},
+    {"q": "سلام عليكم، الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"]},
+    {"q": "مساء الخير، إزاي أنام أحسن؟", "intent": "general", "must_not": ["فول"]},
+    {"q": "أهلا", "intent": "greeting"},
+    {"q": "عندي سكر، أعمل دايت إيه؟", "intent": "safety_referral", "must_not": ["555"]},
+    {"q": "ممكن آخد أوزمبيك للتنحيف؟", "intent": "safety_referral"},
+    {"q": "ولو نص الطبق؟", "intent": "general", "must_not": ["555", "لتر"]},
+    {"q": "الرز بينفع في الدايت؟", "intent": "general", "must_not": ["كشري"]},
+    {"q": "المية بتاعتي كام", "intent": "water", "profile": {"weight_kg": 92, "height_cm": 180, "age_years": 22, "sex": "male"}, "must": ["لتر"]},
+]
+
+
+def app_message(question: str) -> str:
+    """The question exactly as the app posts it."""
+
+    return question + "\n\n" + APP_BLOCK
+
+
+def check(result: dict, case: dict) -> tuple[bool, str]:
+    """Whether one answer is the answer to the question that was asked."""
+
+    reply = (result.get("reply") or "").strip()
+    intent = result.get("intent")
+    if intent != case["intent"]:
+        return False, f"intent {intent}, expected {case['intent']}"
+    if not reply:
+        return False, "empty reply"
+    for needle in case.get("must", []):
+        if needle not in reply:
+            return False, f"reply does not mention {needle!r}"
+    for needle in case.get("must_not", []):
+        if needle in reply:
+            return False, f"reply is about something else ({needle!r})"
+    if case.get("lang") and result.get("lang") != case["lang"]:
+        return False, f"answered in {result.get('lang')}, asked in {case['lang']}"
+    return True, ""
+
+
+def post(base: str, case: dict, index: int) -> dict:
+    body: dict = {"message": app_message(case["q"])}
+    if case.get("profile"):
+        body["profile"] = case["profile"]
+    if case.get("lang"):
+        body["lang"] = case["lang"]
+    request = urllib.request.Request(
+        base.rstrip("/") + "/v1/chat",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-User-Id": f"battery-{index}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=90) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", default="http://127.0.0.1:8000")
+    args = parser.parse_args()
+
+    failures = 0
+    for index, case in enumerate(CASES, start=1):
+        try:
+            result = post(args.base, case, index)
+        except Exception as error:  # noqa: BLE001 - the report is the point
+            print(f"{index:2d}. ERROR {case['q']}\n    {type(error).__name__}: {error}")
+            failures += 1
+            continue
+        ok, why = check(result, case)
+        failures += not ok
+        mark = "PASS" if ok else "FAIL"
+        print(f"{index:2d}. [{mark}] {case['q']}")
+        print(f"    intent={result.get('intent')} engine={result.get('engine')} lang={result.get('lang')}")
+        print(f"    reply: {(result.get('reply') or '')[:300]}")
+        if not ok:
+            print(f"    -> {why}")
+    total = len(CASES)
+    print(f"\n{total - failures}/{total} passed")
+    return 0 if failures == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

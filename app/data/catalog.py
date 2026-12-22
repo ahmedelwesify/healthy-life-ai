@@ -146,19 +146,18 @@ def _tokens(text: str) -> list[str]:
     return out
 
 
-def search_scored(query: str, limit: int = 10) -> list[tuple[float, Dish]]:
-    """Rank the catalog against a free-text query, bilingual.
+def _score_dishes(query: str) -> list[tuple[float, Dish, int, int]]:
+    """Score, dish, how many of the question's tokens hit the dish's name, name length.
 
     A full-phrase hit scores 3; a token that matches a dish name scores 2; a token
-    that only matches a tag or category scores 0.75. Callers use the score to tell
-    "the user named this dish" apart from "the user said the word protein".
+    that only matches a tag or category scores 0.75.
     """
 
     q = _normalize(query).strip(" ؟?!.,،")
     if not q:
         return []
     query_tokens = _tokens(query)
-    scored: list[tuple[float, Dish, int]] = []
+    scored: list[tuple[float, Dish, int, int]] = []
     for dish in all_dishes().values():
         name = _normalize(dish.name_en + " " + dish.name_ar)
         haystack = _normalize(
@@ -177,9 +176,27 @@ def search_scored(query: str, limit: int = 10) -> list[tuple[float, Dish]]:
         if score:
             # Prefer dishes whose own name matched, then the more specific (shorter) name,
             # so "رز وفراخ" does not land on "شاورما فراخ".
-            scored.append((round(score, 2) + 0.1 * name_hits, dish, len(name)))
-    scored.sort(key=lambda item: (-item[0], item[2], item[1].name_en))
-    return [(score, dish) for score, dish, _ in scored[:limit]]
+            scored.append((round(score, 2) + 0.1 * name_hits, dish, name_hits, len(name)))
+    scored.sort(key=lambda item: (-item[0], item[3], item[1].name_en))
+    return scored
+
+
+def search_scored(query: str, limit: int = 10) -> list[tuple[float, Dish]]:
+    """Rank the catalog against a free-text query, bilingual."""
+
+    return [(score, dish) for score, dish, _, _ in _score_dishes(query)[:limit]]
+
+
+def search_named(query: str, limit: int = 10) -> list[tuple[float, Dish]]:
+    """Only the dishes the question actually names.
+
+    Tag hits alone can add up past the "this dish was named" score: "عندي سكر،
+    أعمل دايت إيه؟" reached 2.25 on three tag matches and was answered as a plate
+    of tea with sugar. A dish counts here only when one of its own name words was
+    in the question.
+    """
+
+    return [(score, dish) for score, dish, name_hits, _ in _score_dishes(query) if name_hits][:limit]
 
 
 def search(query: str, limit: int = 10) -> list[Dish]:

@@ -11,9 +11,11 @@ import re
 from dataclasses import dataclass
 
 MEDICAL_PATTERNS = [
-    # "سكر" on its own means sugar, so only the illness forms count.
-    r"diabet|مرض\s*السكر|سكري(?!ات)",
-    r"ضغط الدم|blood pressure|hypertens",
+    # "سكر" on its own means sugar, so only the illness forms count. "عندي سكر"
+    # is how diabetes is actually said in Egypt, and it was answering with tea.
+    r"diabet|مرض\s*السكر|سكري(?!ات)|عند(?:ي|ى|ه|ها|هم)\s+(?:ال)?سكر|مريض\s*سكر|سكر\s*الدم|blood\s*sugar",
+    r"ضغط الدم|\bضغط\b|blood pressure|hypertens",
+    r"كوليسترول|cholesterol",
     r"كلى|kidney|dialys",
     r"حامل|حمل\b|pregnan",
     r"كبد|hepat|liver disease",
@@ -21,6 +23,9 @@ MEDICAL_PATTERNS = [
     r"جراحة|surgery|عملية\s*جراحية|بعد العمليه",
     r"أنيميا|انيميا|anemi",
     r"الغدة|thyroid",
+    r"قولون|القولون|irritable bowel|\bibs\b",
+    r"قرحة|ulcer|ارتجاع|reflux|جرثومة المعدة|h\. pylori",
+    r"أمراض القلب|heart disease|heart failure|جلطة|stroke",
     # A food allergy is a caution on the answer, not a reason to refuse the
     # question: "عندي حساسية من الفول، الفول كام سعرة؟" still deserves an answer.
 ]
@@ -45,6 +50,10 @@ EXTREME_DIET_PATTERNS = [
 MEDICINE_PATTERNS = [
     r"\bدوا\b|\bدواء\b|أخد ايه|اخد ايه|مسكن|بروفين|بانادول|أسبرين|اسبرين|مضاد حيوي",
     r"\bmedicine\b|\bmedication\b|\bantibiotic|\bpainkiller|\bpanadol|\bibuprofen|\bparacetamol|\baspirin",
+    # Weight-loss and diabetes drugs, by the names people actually type.
+    r"أوزمبيك|اوزمبيك|ozempic|ويجوفي|wegovy|مونجارو|mounjaro|ساكسندا|saxenda|"
+    r"فيكتوزا|victoza|جلوكوفاج|glucophage|ميتفورمين|metformin|انسولين|insulin|"
+    r"حبوب\s*تنحيف|حبوب\s*التنحيف|diet\s*pills|weight\s*loss\s*(drug|pill|injection)",
 ]
 
 ALLERGY_NOTE = (
