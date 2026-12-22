@@ -56,7 +56,7 @@ CASES: list[dict] = [
     {"q": "اكلت حلويات كتير النهارده", "intent": "general", "must_any": ["سكر", "حلويات", "sugar", "sweets", "سعرة"],
      "must_not": ["كشري", "555"]},
     {"q": "عايز خطة أكل أسبوع", "intent": "plan", "must_any": ["خطة", "plan", "وجبات", "أسبوع"], "must_not": ["555"]},
-    {"q": "عايز أعمل تمرين إيه؟", "intent": "training", "must_any": ["تمرين", "training"], "must_not": ["555"]},
+    {"q": "عايز أعمل تمرين إيه؟", "intent": "training", "must_any": ["مشي", "walk"], "must_not": ["555", "مفيش عندي خطة"]},
     {"q": "سلام عليكم، الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"]},
     {"q": "مساء الخير، إزاي أنام أحسن؟", "intent": "general", "must_any": ["نوم", "sleep"],
      "must_not": ["فول", "مش عارف", "not sure"]},
