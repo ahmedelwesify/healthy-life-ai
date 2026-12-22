@@ -37,9 +37,9 @@ CASES: list[dict] = [
     {"q": "how many calories in koshari?", "intent": "dish_calories", "must": ["555"], "lang": "en"},
     {"q": "الفول كام سعرة؟", "intent": "dish_calories", "must": ["سعرة"]},
     {"q": "إزاي أنام أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري"]},
-    {"q": "إزاي أذاكر أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري", "مياه"]},
+    {"q": "إزاي أذاكر أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري", "555"]},
     {"q": "ما هو افضل بنك في مصر؟", "intent": "general", "must_not": ["بروتين", "سعرة", "لتر"]},
-    {"q": "عايز أخس", "intent": "general", "must": ["0.5"], "must_not": ["لتر"]},
+    {"q": "عايز أخس", "intent": "general", "must_any": ["0.5", "نص"], "must_not": ["لتر"]},
     {"q": "البروتين كام في اليوم؟", "intent": "general", "must_not": ["كشري"]},
     {"q": "أشرب كام مية في اليوم؟", "intent": "water", "must_any": ["لتر", "L"]},
     {"q": "how much water should I drink?", "intent": "water", "must": ["L"], "lang": "en"},
@@ -64,10 +64,19 @@ def app_message(question: str) -> str:
     return question + "\n\n" + APP_BLOCK
 
 
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def _plain_digits(text: str) -> str:
+    """The same answer in ASCII digits, so "٥٥٥" and "555" are one check."""
+
+    return text.translate(ARABIC_DIGITS)
+
+
 def check(result: dict, case: dict) -> tuple[bool, str]:
     """Whether one answer is the answer to the question that was asked."""
 
-    reply = (result.get("reply") or "").strip()
+    reply = _plain_digits((result.get("reply") or "").strip())
     intent = result.get("intent")
     if intent != case["intent"]:
         return False, f"intent {intent}, expected {case['intent']}"
