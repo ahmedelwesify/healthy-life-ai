@@ -88,11 +88,15 @@ def test_a_training_question_says_it_is_not_covered(offline):
     result = answer("هتمرن ايه النهارده", settings=offline)
     assert result["intent"] == "training"
     assert result["grounding"]["not_covered"] == "training_plan"
-    assert "خطة تمارين" in result["reply"]
+    # It answers plainly - a first step anyone can take - and says what it will
+    # not do (a personal plan), instead of refusing the question outright.
+    assert "مشي" in result["reply"]
+    assert "خطط تمارين" in result["reply"]
 
     english = answer("what should I eat before the gym", settings=offline)
     assert english["intent"] == "training"
-    assert "training plan" in english["reply"]
+    assert "walk" in english["reply"]
+    assert "training plans" in english["reply"]
 
 
 def test_an_unrelated_question_still_gets_no_invented_answer(offline):

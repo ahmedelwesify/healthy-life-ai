@@ -184,6 +184,8 @@ def _strip_greeting(message: str) -> str:
 # "لأ. خسارة الوزن بتحصل بالعجز..." is the note's answer to the note's own
 # question ("لازم أقطع النشويات؟"). Asked as "الرز بينفع في الدايت؟" the same
 # sentence opens with a "no" that reads as an answer to the wrong question.
+YES_NO_RE = re.compile(r"^\s*(هل|لازم|ينفع|ممكن|is|are|does|do|did|can|should|will|would|could)\b", re.I)
+
 LEADING_VERDICT_RE = re.compile(
     r"^\s*(?:لأ|لا|أيوه|ايوه|نعم|أه|طبعا|طبعاً|بالتأكيد|no|yes)[\s.،,:؛\-!]+", re.I
 )
@@ -195,7 +197,10 @@ def _note_answer(doc, question: str, lang: str) -> str:
     text = doc.answer(lang)
     asked = set(content_tokens(question))
     own = set(content_tokens(doc.question_ar)) | set(content_tokens(doc.question_en))
-    if asked and own and len(asked & own) / len(asked) >= 0.6:
+    # "أيوه" is the note's answer to its own yes/no question. Keep it only when the
+    # person asked a yes/no question too: "إزاي أنام أحسن؟" is not one, and the
+    # reply must not open by agreeing with something nobody asked.
+    if YES_NO_RE.search(question) and asked and own and len(asked & own) / len(asked) >= 0.6:
         return text
     stripped = LEADING_VERDICT_RE.sub("", text, count=1).strip()
     if not stripped:
@@ -457,17 +462,18 @@ def _grounded_answer(
     if intent == "training":
         related = [doc for doc in (documents_for_topic("water") + documents_for_topic("macros"))
                    if "exercise" in {t.lower() for t in doc.tags} or "تمرين" in doc.tags]
+        facts = [doc.answer(lang) for doc in related]
         if lang == "ar":
             reply = (
-                "مفيش عندي خطة تمارين جاهزة، ومش هألفلك واحدة من غير مصدر. "
-                "اللي أقدر أفيدك بيه في الرياضة حاجتين: كمية المية اللي تشربها أثناء التمرين، "
-                "وكمية البروتين اللي بيساعد العضل."
+                "أبسط حاجة تبدأ بيها: مشي سريع نص ساعة معظم أيام الأسبوع، ولو لسه بتبدأ خليها 10 دقايق "
+                "وزوّد 5 دقايق كل أسبوع. أنا مش بظبط خطط تمارين مخصصة، بس دي الحقائق اللي عندي بمصادر: "
+                + " ".join(facts)
             )
         else:
             reply = (
-                "I do not have a training plan ready, and I will not invent one. "
-                "What I can tell you about exercise is two things: how much to drink during a workout, "
-                "and how much protein supports muscle."
+                "The simplest start: a brisk 30-minute walk most days of the week, and if you are just "
+                "starting, 10 minutes and add 5 minutes each week. I do not build personal training plans, "
+                "but these are the facts I have with sources: " + " ".join(facts)
             )
         grounding["not_covered"] = "training_plan"
         sources: list[dict] = []
@@ -754,7 +760,10 @@ def answer(
             context_lines.append(f"- the user's name is {person}")
         if question != body:
             context_lines.append(f"- this message follows on from: {question}")
-        if attached:
+        if attached and intent == "progress":
+            # The block is today's numbers. Handing it to the model for a sleep or
+            # study question is what made those answers end with "you have not
+            # logged any water today".
             context_lines.append(f"- the person's own log for today, their real numbers: {attached}")
         prompt = GENERAL_PROMPT if free else SYSTEM_PROMPT
         prompt += "\n\n" + LANGUAGE_DIRECTIVE[language]
