@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from app.chat import memory
-from app.chat.engine import answer, topics, welcome
+from app.chat.engine import answer, split_appended_context, topics, welcome
 from app.security import CurrentUser
 
 router = APIRouter(tags=["chat"])
@@ -69,7 +69,7 @@ def chat(payload: ChatRequest, request: Request, user_id: str = CurrentUser):
         history=history,
     )
     if user_id:
-        memory.remember(user_id, payload.message, result["reply"])
+        memory.remember(user_id, split_appended_context(payload.message)[0], result["reply"])
     return result
 
 

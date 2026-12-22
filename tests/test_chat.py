@@ -560,3 +560,67 @@ def test_a_reply_stuck_in_the_wrong_language_falls_back(offline, monkeypatch):
     # The fallback is the grounded note, and it is in English, not the model's Arabic.
     assert not any("\u0600" <= ch <= "\u06ff" for ch in result["reply"])
     assert len(result["reply"]) > 40
+
+
+APP_BLOCK = """
+My Healthy Life log for 2026-12-22 (these are the real figures; use them, do not estimate):
+- Water drunk today: nothing logged yet
+- Water goal today: not set on my profile
+- Food today: nothing logged yet
+- Sleep: no record today
+- Cardio today: none logged
+Rules for this answer: use only the figures above for anything about me, my day, my goal or my log."""
+
+
+def test_the_app_log_block_is_not_the_question():
+    from app.chat.engine import split_appended_context
+
+    body, attached = split_appended_context("الكشري كام سعرة؟" + "\n\n" + APP_BLOCK.strip())
+    assert body == "الكشري كام سعرة؟"
+    assert attached.startswith("My Healthy Life log for")
+    # A message with no block is left exactly as it was.
+    assert split_appended_context("الكشري كام سعرة؟") == ("الكشري كام سعرة؟", "")
+    # A bulleted block after a blank line is recognised without the app's marker.
+    body, attached = split_appended_context("عايز أخس\n\n- one\n- two\n- three")
+    assert body == "عايز أخس" and attached.count("- ") == 3
+
+
+@pytest.mark.parametrize(
+    "question,intent",
+    [
+        ("إزاي أنام أحسن؟", "general"),
+        ("الكشري كام سعرة؟", "dish_calories"),
+        ("عايز أخس", "general"),
+    ],
+)
+def test_the_attached_log_block_does_not_change_what_was_asked(offline, question, intent):
+    """The bug he reported: the app appends today's figures, and every question
+    came back answered as a water question."""
+
+    bare = answer(question, settings=offline)
+    with_block = answer(question + "\n\n" + APP_BLOCK.strip(), settings=offline)
+
+    assert bare["intent"] == intent
+    assert with_block["intent"] == intent
+    assert with_block["reply"] == bare["reply"]
+
+
+def test_a_generic_word_does_not_pick_the_note(offline):
+    """'أحسن' (better) put the ful note's answer under a question about sleep."""
+
+    result = answer("إزاي أنام أحسن؟", settings=offline)
+    assert result["grounding"]["knowledge"]["id"] == "sleep"
+    assert "فول" not in result["reply"]
+
+    unknown = answer("إزاي أذاكر أحسن؟", settings=offline)
+    assert "knowledge" not in unknown["grounding"]
+    assert unknown["reply"].strip()
+
+
+def test_a_water_question_the_notes_do_not_answer_gets_no_other_note(offline):
+    """Without a profile the water branch answered with whichever note scored
+    highest, which is how 'ولو نص الكمية؟' got an answer about bread."""
+
+    result = answer("ولو نص الكمية؟", settings=offline)
+    assert "knowledge" not in result["grounding"]
+    assert "عيش" not in result["reply"]

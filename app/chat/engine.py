@@ -298,11 +298,18 @@ def _grounded_answer(
                     else f" You have logged {today['water_ml']:.0f} ml today."
                 )
             return text, grounding, target.get("references", [])
-        docs = retrieve(message, k=2)
-        if docs:
-            doc = docs[0][0]
-            grounding["knowledge"] = {"id": doc.id}
-            return doc.answer(lang), grounding, list(doc.sources)
+        # Only a note that really covers the question: without this, a water
+        # question the notes do not answer came back as whichever note scored
+        # highest, which is how "ولو نص الكمية؟" got an answer about bread.
+        found = best(message)
+        if found and found.doc.topic == "water":
+            grounding["knowledge"] = {"id": found.doc.id}
+            return found.doc.answer(lang), grounding, list(found.doc.sources)
+        # No profile and no water note that covers it: ask for the number the
+        # target needs instead of answering a water question with a dish note.
+        if lang == "ar":
+            return ("محتاج أعرف وزنك عشان أحسبلك احتياجك من المية. ابعتلي وزنك وجنسك.", grounding, [])
+        return ("Tell me your weight and sex and I will work out your daily water target.", grounding, [])
 
     if intent in {"dish_calories", "dish_info"}:
         scored = search_scored(message, limit=2)
@@ -570,6 +577,31 @@ def _referral_text(check, language: str) -> str:
     return check.referral or REFERRAL_AR["medical"]
 
 
+# The app does not send the person's question on its own: it appends a block of
+# today's figures after a blank line, starting with this line. Retrieval and intent
+# have to read the question alone. The block says "water", "food", "sleep" and
+# "cardio" in every message, so with it attached every question looks like a water
+# question and the reply comes back about something the person never asked.
+APPENDED_CONTEXT_MARKERS = ("My Healthy Life log for",)
+
+
+def split_appended_context(message: str) -> tuple[str, str]:
+    """The person's own words, and the block of figures the app attached to them."""
+
+    text = (message or "").strip()
+    for marker in APPENDED_CONTEXT_MARKERS:
+        index = text.find(marker)
+        if index > 0:
+            return text[:index].strip(), text[index:].strip()
+
+    # No marker we know: a blank line followed by a bulleted block is the same
+    # shape, whoever sends it.
+    head, _, tail = text.partition("\n\n")
+    if tail and sum(1 for line in tail.splitlines() if line.strip().startswith("- ")) >= 3:
+        return head.strip(), tail.strip()
+    return text, ""
+
+
 def _recent(history: list[dict], limit: int = 4) -> list[dict]:
     """The last turns, as chat messages the model can continue from."""
 
@@ -587,8 +619,11 @@ def answer(
     history: list[dict] | None = None,
 ) -> dict:
     history = history or []
+    # The question on its own; the app's attached log block is context, not the
+    # question, and must not decide what the person is asking about.
+    body, attached = split_appended_context(message)
     # "ساعدني" only means something next to the turn before it.
-    question = _follow_up_question(message, history)
+    question = _follow_up_question(body, history)
     language = detect_lang(question, lang)
     check = safety.check(question)
 
@@ -628,8 +663,10 @@ def answer(
         person = (profile or {}).get("name")
         if person:
             context_lines.append(f"- the user's name is {person}")
-        if question != message:
+        if question != body:
             context_lines.append(f"- this message follows on from: {question}")
+        if attached:
+            context_lines.append(f"- the person's own log for today, their real numbers: {attached}")
         prompt = GENERAL_PROMPT if free else SYSTEM_PROMPT
         prompt += "\n\n" + LANGUAGE_DIRECTIVE[language]
         messages = [
@@ -638,7 +675,7 @@ def answer(
             {
                 "role": "user",
                 "content": (
-                    f"Context:\n" + "\n".join(context_lines) + f"\n\nUser question: {message}"
+                    f"Context:\n" + "\n".join(context_lines) + f"\n\nUser question: {question}"
                 ),
             },
         ]

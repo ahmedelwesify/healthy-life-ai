@@ -51,6 +51,8 @@ STOPWORDS = frozenset(
     بتاعي بتاعتي ممكن ياريت تمام طيب كل شويه شوية حاجه حاجة زي كده كدا برده
     كويس بحس اني كتير بسرعه سرعه بتحسب تحسب اعرف عارف بتقول اقول بينفع ينفع
     بيفيد يفيد مضر بتضر مينفعش دايت diet
+    احسن أحسن افضل أفضل كويس وحش سيء مهم اكتر أكثر جدا قوي اوي أوي
+    اكلت أكلت كلت شربت هشرب هكل خدت اخدت
     """.split()
 )
 
@@ -226,8 +228,10 @@ class Match:
     """One candidate note and why it scored.
 
     ``coverage`` is the share of the question's meaningful words this note
-    actually contains; it is the number the caller uses to decide whether to
-    answer at all. ``score`` is BM25 plus the tag and topic boosts, used only to
+    actually contains, and ``weight`` is the share of the question's rarity mass
+    it contains. Coverage alone counts an everyday word ("مصر" in "ما هو افضل بنك
+    في مصر") as half a question; weight asks whether the words a note matched are
+    the ones the question was actually about. ``score`` is BM25 plus the tag and topic boosts, used only to
     order notes that cover the same words.
     """
 
@@ -238,6 +242,7 @@ class Match:
     matched: tuple[str, ...]
     tag_hits: int
     topic_hit: bool
+    weight: float = 0.0
 
 
 @lru_cache(maxsize=1)
@@ -311,6 +316,11 @@ def match(query: str, k: int = 3) -> list[Match]:
     if not question:
         return []
 
+    def idf_of(token: str) -> float:
+        return math.log(1 + (n - df.get(token, 0) + 0.5) / (df.get(token, 0) + 0.5))
+
+    question_mass = sum(idf_of(token) for token in question) or 1.0
+
     k1, b = 1.5, 0.75
     matches: list[Match] = []
     for doc, tokens in zip(docs, tokenized):
@@ -347,6 +357,7 @@ def match(query: str, k: int = 3) -> list[Match]:
                 matched=tuple(matched),
                 tag_hits=tag_hits,
                 topic_hit=topic_hit,
+                weight=round(focus / question_mass, 3),
             )
         )
 
@@ -360,11 +371,13 @@ def retrieve(query: str, k: int = 3) -> list[tuple[Document, float]]:
     return [(item.doc, item.score) for item in match(query, k=k)]
 
 
-def best(query: str, min_coverage: float = 0.5, min_score: float = 1.0) -> Match | None:
+def best(
+    query: str, min_coverage: float = 0.5, min_score: float = 1.0, min_weight: float = 0.5
+) -> Match | None:
     """The note worth answering with, or None when nothing covers the question."""
 
     for item in match(query, k=3):
-        if item.coverage >= min_coverage and item.score >= min_score:
+        if item.coverage >= min_coverage and item.score >= min_score and item.weight >= min_weight:
             return item
     return None
 
