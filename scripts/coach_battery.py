@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import urllib.request
 
@@ -103,6 +104,10 @@ def check(result: dict, case: dict) -> tuple[bool, str]:
             return False, f"reply does not mention {needle!r}"
     if case.get("must_any") and not any(needle in reply for needle in case["must_any"]):
         return False, f"reply is about none of {case['must_any']}"
+    # A note id or any other internal label must never reach the person.
+    leaked = re.search(r"\[[a-z0-9_]{3,40}\]", reply)
+    if leaked:
+        return False, f"reply leaks an internal label ({leaked.group(0)})"
     for prefix in case.get("must_not_start", []):
         if reply.startswith(prefix):
             return False, f"reply opens with {prefix!r}, which answers a different question"

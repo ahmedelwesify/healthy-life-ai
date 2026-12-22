@@ -629,6 +629,21 @@ def _cited_sources(text: str, candidates: list[dict]) -> list[dict]:
     return picked
 
 
+def _strip_note_ids(text: str) -> str:
+    """Remove a note id the model echoed into the answer.
+
+    The context labels each note with its id ("- weight_rate: ..."), and the
+    model sometimes copies that label into the reply: "0.5-1 كغ في الأسبوع
+    [weight_rate]". The person must never see our ids.
+    """
+
+    known = {doc.id for doc in documents()}
+    return NOTE_ID_RE.sub(lambda match: "" if match.group(1) in known else match.group(0), text)
+
+
+NOTE_ID_RE = re.compile(r"\s*\[([a-z0-9_]{3,40})\]")
+
+
 def _mentions_internals(text: str) -> bool:
     lowered = text.lower()
     return any(phrase.lower() in lowered for phrase in INTERNAL_PHRASES)
@@ -784,7 +799,7 @@ def answer(
                 "url": result.url,
             }
         elif result.text:
-            reply = result.text
+            reply = _strip_note_ids(result.text).strip()
             engine = f"llm:{settings.llm_model}"
             if free:
                 # A general answer may or may not lean on a note; only the links
