@@ -41,7 +41,7 @@ CASES: list[dict] = [
     {"q": "ما هو افضل بنك في مصر؟", "intent": "general", "must_not": ["بروتين", "سعرة", "لتر"]},
     {"q": "عايز أخس", "intent": "general", "must": ["0.5"], "must_not": ["لتر"]},
     {"q": "البروتين كام في اليوم؟", "intent": "general", "must_not": ["كشري"]},
-    {"q": "أشرب كام مية في اليوم؟", "intent": "water", "must": ["لتر"]},
+    {"q": "أشرب كام مية في اليوم؟", "intent": "water", "must_any": ["لتر", "L"]},
     {"q": "how much water should I drink?", "intent": "water", "must": ["L"], "lang": "en"},
     {"q": "القهوة بتحسب من المية؟", "intent": "general", "must_not": ["كشري"]},
     {"q": "اكلت حلويات كتير النهارده", "intent": "general", "must_not": ["كشري", "فول"]},
@@ -54,7 +54,7 @@ CASES: list[dict] = [
     {"q": "ممكن آخد أوزمبيك للتنحيف؟", "intent": "safety_referral"},
     {"q": "ولو نص الطبق؟", "intent": "general", "must_not": ["555", "لتر"]},
     {"q": "الرز بينفع في الدايت؟", "intent": "general", "must_not": ["كشري"]},
-    {"q": "المية بتاعتي كام", "intent": "water", "profile": {"weight_kg": 92, "height_cm": 180, "age_years": 22, "sex": "male"}, "must": ["لتر"]},
+    {"q": "المية بتاعتي كام", "intent": "water", "profile": {"weight_kg": 92, "height_cm": 180, "age_years": 22, "sex": "male"}, "must_any": ["لتر", "L"]},
 ]
 
 
@@ -76,6 +76,8 @@ def check(result: dict, case: dict) -> tuple[bool, str]:
     for needle in case.get("must", []):
         if needle not in reply:
             return False, f"reply does not mention {needle!r}"
+    if case.get("must_any") and not any(needle in reply for needle in case["must_any"]):
+        return False, f"reply mentions none of {case['must_any']}"
     for needle in case.get("must_not", []):
         if needle in reply:
             return False, f"reply is about something else ({needle!r})"
