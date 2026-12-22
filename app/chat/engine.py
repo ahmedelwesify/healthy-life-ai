@@ -164,6 +164,47 @@ def _has_own_topic(message: str) -> bool:
     return any(score >= 2.0 for score, _ in search_named(message, limit=1))
 
 
+def _strip_greeting(message: str) -> str:
+    """The question with a greeting taken off its front.
+
+    "مساء الخير، إزاي أنام أحسن؟" is a sleep question. The greeting is not a
+    topic, but it was enough to dilute retrieval until the note no longer covered
+    the question, and the person got "مش عارف أجاوب" for a question the service
+    answers perfectly well without it.
+    """
+
+    text = message.strip()
+    found = GREETING_RE.match(text)
+    if not found:
+        return text
+    rest = text[found.end() :].strip(" .,!?:;،؛-")
+    return rest or text
+
+
+# "لأ. خسارة الوزن بتحصل بالعجز..." is the note's answer to the note's own
+# question ("لازم أقطع النشويات؟"). Asked as "الرز بينفع في الدايت؟" the same
+# sentence opens with a "no" that reads as an answer to the wrong question.
+LEADING_VERDICT_RE = re.compile(
+    r"^\s*(?:لأ|لا|أيوه|ايوه|نعم|أه|طبعا|طبعاً|بالتأكيد|no|yes)[\s.،,:؛\-!]+", re.I
+)
+
+
+def _note_answer(doc, question: str, lang: str) -> str:
+    """A note's answer, worded for the question that was actually asked."""
+
+    text = doc.answer(lang)
+    asked = set(content_tokens(question))
+    own = set(content_tokens(doc.question_ar)) | set(content_tokens(doc.question_en))
+    if asked and own and len(asked & own) / len(asked) >= 0.6:
+        return text
+    stripped = LEADING_VERDICT_RE.sub("", text, count=1).strip()
+    if not stripped:
+        return text
+    if lang == "en":
+        stripped = stripped[0].upper() + stripped[1:]
+    return stripped
+
+
 def _previous_question(history: list[dict]) -> str | None:
     for turn in reversed(history or []):
         if turn.get("role") == "user" and turn.get("content"):
@@ -324,7 +365,7 @@ def _grounded_answer(
         found = best(message)
         if found and found.doc.topic == "water":
             grounding["knowledge"] = {"id": found.doc.id}
-            return found.doc.answer(lang), grounding, list(found.doc.sources)
+            return _note_answer(found.doc, message, lang), grounding, list(found.doc.sources)
         # No profile and no water note that covers it: ask for the number the
         # target needs instead of answering a water question with a dish note.
         if lang == "ar":
@@ -464,7 +505,7 @@ def _grounded_answer(
     found = best(message)
     if found:
         grounding["knowledge"] = {"id": found.doc.id, "score": found.score, "coverage": found.coverage}
-        return found.doc.answer(lang), grounding, list(found.doc.sources)
+        return _note_answer(found.doc, message, lang), grounding, list(found.doc.sources)
 
     if lang == "ar":
         return ("مش عارف أجاوب على ده بثقة. تحب أسألك عن حاجة تانية؟", {}, [])
@@ -523,6 +564,10 @@ REFERRAL_AR = {
         "تحاليلك وأدويتك، فالأحسن تسأل دكتورك."
     ),
     "medicine": (
+        "مش هقدر أرشحلك دوا، والدوا ده بالتحديد محتاج دكتور: بيتكتب لحالة معينة بعد تحاليل، ومش طريقة "
+        "سريعة للتنحيف. اسأل دكتورك أو الصيدلي، وأنا أقدر أساعدك في الأكل والسعرات والتغذية العامة."
+    ),
+    "cold": (
         "مش هقدر أرشحلك دوا. للبرد: راحة، سوائل دافية، وأكل خفيف، ولو الحالة زادت أو كملت أكتر من أسبوع "
         "كلم دكتور أو اسأل الصيدلي في أقرب صيدلية."
     ),
@@ -589,10 +634,12 @@ def _mentions_internals(text: str) -> bool:
     return any(phrase.lower() in lowered for phrase in INTERNAL_PHRASES)
 
 
-def _referral_text(check, language: str) -> str:
+def _referral_text(check, language: str, message: str = "") -> str:
     if language == "ar":
         if check.blocked:
             return REFERRAL_BLOCKED_AR
+        if check.kind == "medicine" and safety.COLD_RE.search(message):
+            return REFERRAL_AR["cold"]
         return REFERRAL_AR.get(check.kind or "medical", REFERRAL_AR["medical"])
     return check.referral or REFERRAL_AR["medical"]
 
@@ -644,6 +691,9 @@ def answer(
     body, attached = split_appended_context(message)
     # "ساعدني" only means something next to the turn before it.
     question = _follow_up_question(body, history)
+    # A greeting is not a topic: intent and safety read the question as written,
+    # retrieval and the answer read it without the greeting glued to its front.
+    asked = _strip_greeting(question)
     language = detect_lang(question, lang)
     check = safety.check(question)
 
@@ -652,7 +702,7 @@ def answer(
         # and the model is never asked it: a permissive general prompt must not be
         # able to turn into a diet for a chronic condition or a drug recommendation.
         return {
-            "reply": _referral_text(check, language),
+            "reply": _referral_text(check, language, question),
             "lang": language,
             "intent": "safety_referral",
             "engine": "safety",
@@ -664,22 +714,22 @@ def answer(
         }
 
     intent = _intent(question)
-    reply, grounding, sources = _grounded_answer(question, intent, language, profile, today)
+    reply, grounding, sources = _grounded_answer(asked, intent, language, profile, today)
     engine = "grounded"
 
     if settings.llm_enabled:
         free = intent in FREE_INTENTS
-        relevant = best(question) if free else None
+        relevant = best(asked) if free else None
         context_lines: list[str] = []
         if free:
             # Only hand over a note when one really covers the question, so a sleep
             # question does not come back with a water fact bolted on.
             if relevant:
-                context_lines.append(f"- {relevant.doc.id}: {relevant.doc.answer(language)}")
+                context_lines.append(f"- {relevant.doc.id}: {_note_answer(relevant.doc, asked, language)}")
         else:
             context_lines += [
-                f"- {item.doc.id}: {item.doc.answer(language)}"
-                for item in match(question, k=3)
+                f"- {item.doc.id}: {_note_answer(item.doc, asked, language)}"
+                for item in match(asked, k=3)
                 if item.weight >= 0.5
             ]
         if grounding:
@@ -739,7 +789,7 @@ def answer(
             if free:
                 # A general answer may or may not lean on a note; only the links
                 # the answer itself carries are returned as its sources.
-                candidates = [s for d, _ in retrieve(question, k=3) for s in d.sources]
+                candidates = [s for d, _ in retrieve(asked, k=3) for s in d.sources]
                 if relevant:
                     candidates += list(relevant.doc.sources)
                 sources = _cited_sources(reply, candidates)

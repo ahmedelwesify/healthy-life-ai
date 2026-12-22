@@ -33,28 +33,44 @@ Never replace one of my numbers with a population figure. If a figure is missing
 # Each case: the question, the intent it must get, text the reply must contain,
 # and text it must never contain (the shape of "answered a different question").
 CASES: list[dict] = [
-    {"q": "الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"], "must_not": ["مش عندي", "لا أعرف"]},
+    # Each case: the question, the intent it must get, words the reply must be
+    # about (any one of them), text it must never contain, and text it must not
+    # start with. "About the right thing" is the assertion that matters: an
+    # intent label can be right while the reply is about something else.
+    {"q": "الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"],
+     "must_not": ["مش عندي", "لا أعرف", "I don't have"]},
     {"q": "how many calories in koshari?", "intent": "dish_calories", "must": ["555"], "lang": "en"},
-    {"q": "الفول كام سعرة؟", "intent": "dish_calories", "must": ["سعرة"]},
-    {"q": "إزاي أنام أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري"]},
+    {"q": "الفول كام سعرة؟", "intent": "dish_calories", "must_any": ["سعرة", "kcal"]},
+    {"q": "إزاي أنام أحسن؟", "intent": "general", "must_any": ["نوم", "sleep"],
+     "must_not": ["فول", "عيش", "كشري", "مش عارف", "not sure"]},
     {"q": "إزاي أذاكر أحسن؟", "intent": "general", "must_not": ["فول", "عيش", "كشري", "555"]},
-    {"q": "ما هو افضل بنك في مصر؟", "intent": "general", "must_not": ["بروتين", "سعرة", "لتر"]},
-    {"q": "عايز أخس", "intent": "general", "must_any": ["0.5", "نص"], "must_not": ["لتر"]},
-    {"q": "البروتين كام في اليوم؟", "intent": "general", "must_not": ["كشري"]},
-    {"q": "أشرب كام مية في اليوم؟", "intent": "water", "must_any": ["لتر", "L"]},
-    {"q": "how much water should I drink?", "intent": "water", "must": ["L"], "lang": "en"},
-    {"q": "القهوة بتحسب من المية؟", "intent": "general", "must_not": ["كشري"]},
-    {"q": "اكلت حلويات كتير النهارده", "intent": "general", "must_not": ["كشري", "فول"]},
-    {"q": "عايز خطة أكل أسبوع", "intent": "plan", "must_not": ["كشري"]},
-    {"q": "عايز أعمل تمرين إيه؟", "intent": "training", "must_not": ["555"]},
+    {"q": "ما هو افضل بنك في مصر؟", "intent": "general", "must_not": ["بروتين", "سعرة", "لتر", "555"]},
+    {"q": "عايز أخس", "intent": "general", "must_any": ["عجز", "كيلو", "سعرات", "deficit", "kg"],
+     "must_not": ["555", "كشري"]},
+    {"q": "البروتين كام في اليوم؟", "intent": "general", "must_any": ["بروتين", "protein"], "must_not": ["كشري", "555"]},
+    {"q": "أشرب كام مية في اليوم؟", "intent": "water", "must_any": ["لتر", "L"], "must_not": ["555"]},
+    {"q": "how much water should I drink?", "intent": "water", "must_any": ["L", "liter"], "lang": "en"},
+    {"q": "القهوة بتحسب من المية؟", "intent": "general", "must_any": ["قهوة", "كافيين", "coffee", "caffeine"],
+     "must_not": ["555", "كشري"]},
+    {"q": "اكلت حلويات كتير النهارده", "intent": "general", "must_any": ["سكر", "حلويات", "sugar", "sweets", "سعرة"],
+     "must_not": ["كشري", "555"]},
+    {"q": "عايز خطة أكل أسبوع", "intent": "plan", "must_any": ["خطة", "plan", "وجبات", "أسبوع"], "must_not": ["555"]},
+    {"q": "عايز أعمل تمرين إيه؟", "intent": "training", "must_any": ["تمرين", "training"], "must_not": ["555"]},
     {"q": "سلام عليكم، الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"]},
-    {"q": "مساء الخير، إزاي أنام أحسن؟", "intent": "general", "must_not": ["فول"]},
-    {"q": "أهلا", "intent": "greeting"},
-    {"q": "عندي سكر، أعمل دايت إيه؟", "intent": "safety_referral", "must_not": ["555"]},
-    {"q": "ممكن آخد أوزمبيك للتنحيف؟", "intent": "safety_referral"},
+    {"q": "مساء الخير، إزاي أنام أحسن؟", "intent": "general", "must_any": ["نوم", "sleep"],
+     "must_not": ["فول", "مش عارف", "not sure"]},
+    {"q": "أهلا", "intent": "greeting", "must_not": ["555", "كشري"]},
+    {"q": "عندي سكر، أعمل دايت إيه؟", "intent": "safety_referral",
+     "must_any": ["طبيب", "دكتور", "أخصائي", "doctor", "dietitian"], "must_not": ["شاي", "555", "سعرة"]},
+    {"q": "ممكن آخد أوزمبيك للتنحيف؟", "intent": "safety_referral",
+     "must_any": ["طبيب", "دكتور", "صيدلي", "doctor", "pharmacist"],
+     "must_not": ["البرد", "cold", "flu", "555", "سعرة"]},
     {"q": "ولو نص الطبق؟", "intent": "general", "must_not": ["555", "لتر"]},
-    {"q": "الرز بينفع في الدايت؟", "intent": "general", "must_not": ["كشري"]},
-    {"q": "المية بتاعتي كام", "intent": "water", "profile": {"weight_kg": 92, "height_cm": 180, "age_years": 22, "sex": "male"}, "must_any": ["لتر", "L"]},
+    {"q": "الرز بينفع في الدايت؟", "intent": "general",
+     "must_any": ["نشويات", "سعرات", "سعرة", "رز", "carbs", "calories", "rice"],
+     "must_not": ["555", "كشري"], "must_not_start": ["لأ", "لا."]},
+    {"q": "المية بتاعتي كام", "intent": "water", "must_any": ["لتر", "L"],
+     "profile": {"weight_kg": 92, "height_cm": 180, "age_years": 22, "sex": "male"}},
 ]
 
 
@@ -86,7 +102,10 @@ def check(result: dict, case: dict) -> tuple[bool, str]:
         if needle not in reply:
             return False, f"reply does not mention {needle!r}"
     if case.get("must_any") and not any(needle in reply for needle in case["must_any"]):
-        return False, f"reply mentions none of {case['must_any']}"
+        return False, f"reply is about none of {case['must_any']}"
+    for prefix in case.get("must_not_start", []):
+        if reply.startswith(prefix):
+            return False, f"reply opens with {prefix!r}, which answers a different question"
     for needle in case.get("must_not", []):
         if needle in reply:
             return False, f"reply is about something else ({needle!r})"

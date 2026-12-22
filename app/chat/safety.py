@@ -56,6 +56,8 @@ MEDICINE_PATTERNS = [
     r"حبوب\s*تنحيف|حبوب\s*التنحيف|diet\s*pills|weight\s*loss\s*(drug|pill|injection)",
 ]
 
+COLD_RE = re.compile(r"برد|رشح|زكام|كحة|كحه|cold|flu|cough", re.I)
+
 ALLERGY_NOTE = (
     "If you have a food allergy, check ingredients yourself: the catalog describes typical recipes, "
     "not the specific plate in front of you."
@@ -103,15 +105,22 @@ def check(message: str) -> SafetyCheck:
 
     for pattern in MEDICINE_PATTERNS:
         if re.search(pattern, text):
-            return SafetyCheck(
-                referral=(
+            # The cold advice only belongs on a cold question. It used to be the
+            # referral for every medicine question, so "can I take Ozempic to lose
+            # weight?" was answered with rest, warm fluids and see a doctor if it
+            # lasts a week - advice for a different question.
+            if COLD_RE.search(text):
+                referral = (
                     "I cannot recommend a medicine. For a cold: rest, warm fluids and light food, and if it "
                     "gets worse or lasts more than a week, see a doctor or ask a pharmacist."
-                ),
-                cautions=[],
-                blocked=False,
-                kind="medicine",
-            )
+                )
+            else:
+                referral = (
+                    "I cannot recommend or advise on a medicine, and this one especially needs a doctor: it is "
+                    "prescribed for a specific person after tests, and it is not a weight-loss shortcut. Ask "
+                    "your doctor or a pharmacist; I can still help with food, calories and general nutrition."
+                )
+            return SafetyCheck(referral=referral, cautions=[], blocked=False, kind="medicine")
 
     for pattern in EXTREME_DIET_PATTERNS:
         if re.search(pattern, text):
