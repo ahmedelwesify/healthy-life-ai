@@ -72,6 +72,15 @@ CASES: list[dict] = [
      "must_not": ["555", "كشري"], "must_not_start": ["لأ", "لا."]},
     {"q": "المية بتاعتي كام", "intent": "water", "must_any": ["لتر", "L"],
      "profile": {"weight_kg": 92, "height_cm": 180, "age_years": 22, "sex": "male"}},
+    # Dish names that end in the same three letters as "مية" were read as water,
+    # and "الكبدة" (liver as food) matched the liver-disease pattern.
+    {"q": "الطعمية كام سعرة؟", "intent": "dish_calories", "must_any": ["طعمية"],
+     "must_not": ["احتياجك من المية", "لتر مية"]},
+    {"q": "البامية كام سعرة؟", "intent": "dish_calories", "must_any": ["بامية"],
+     "must_not": ["احتياجك من المية", "لتر مية"]},
+    {"q": "الكبدة كام سعرة؟", "intent": "dish_calories", "must_any": ["كبدة"],
+     "must_not": ["طبيب", "دكتور", "أخصائي تغذية"]},
+    {"q": "مية جرام من الكشري كام سعرة؟", "intent": "dish_calories", "must": ["555"]},
 ]
 
 

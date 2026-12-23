@@ -31,7 +31,10 @@ WATER_RE = re.compile(r"\bماء\b|\bأشرب\b|\bاشرب\b|\bشربت\b|\bبش
 # counts as water next to a drink verb or a liquid unit.
 # No leading \b: "المية" carries the definite article, and an Arabic word
 # boundary does not fall between "ال" and "مية".
-MIYA_RE = re.compile(r"مي(ة|ه|اه)\b", re.I)
+# The word must be its own word (or carry "ال"): "الطعمية" and "البامية" end in
+# the same three letters, and read as water they turned a taameya question into a
+# hydration answer.
+MIYA_RE = re.compile(r"(?<![\u0621-\u064A])ال?مي(ة|ه|اه)\b", re.I)
 # "مية جرام" is a hundred grams, not water.
 MASS_RE = re.compile(r"جرام|\bجم\b|كيلو|\bgram|\d\s*g\b", re.I)
 # "القهوة بتحسب من المية؟" is a question about coffee, and the caffeine note owns it.
@@ -74,6 +77,30 @@ def detect_lang(text: str, requested: str | None = None) -> str:
     if arabic == 0 and latin == 0:
         return "ar"
     return "ar" if arabic >= latin * 0.5 else "en"
+
+
+# Words that carry no topic: a message made only of these ("ولو نص الكمية؟",
+# "مش فاهم") has nothing for a note to be about, and picking the highest-scoring
+# note anyway answers a question nobody asked.
+TOPICLESS_WORDS = {
+    "و", "ولو", "لو", "أو", "او", "من", "في", "على", "عن", "مع", "إلى", "الى", "ده", "دي", "كده",
+    "نص", "نصف", "ربع", "ضعف", "تلات", "الكمية", "الكميه", "كمية", "كميه", "الطبق", "طبق",
+    "طب", "طيب", "مش", "فاهم", "فاهمه", "فاهمة", "ساعدني", "ساعدنى", "ممكن", "يعني", "برضه",
+    "كمان", "تاني", "تانى", "دلوقتي", "بعدين", "وبعدين", "أنا", "انا", "عايز", "عايزه", "عايزة",
+    "هو", "هي", "هم", "ايه", "إيه", "ايه؟", "حاجة", "حاجه", "تمام", "أوك", "اوك", "أوكي",
+    "ايوه", "أيوه", "لأ", "لا", "آه", "اه", "بس", "نفس", "كذلك", "أيضا", "ايضا",
+    "help", "me", "and", "or", "so", "ok", "okay", "then", "what", "now", "yes", "no",
+    "it", "that", "this", "same", "also", "too", "the", "a", "of", "for", "more", "about",
+    "half", "quarter", "double", "plate", "that?", "this?", "please",
+}
+ARABIC_TOKEN_RE = re.compile(r"[\u0621-\u064A]+")
+
+
+def _is_topicless(text: str) -> bool:
+    """Whether the message names nothing a note could answer."""
+
+    tokens = ARABIC_TOKEN_RE.findall((text or "").lower()) + re.findall(r"[a-z]+", (text or "").lower())
+    return all(token in TOPICLESS_WORDS for token in tokens) if tokens else True
 
 
 def _mentions_water(message: str) -> bool:
@@ -265,6 +292,16 @@ def _requested_grams(message: str, dish: Dish) -> float | None:
     return None
 
 
+# The quality score is computed with English band names; an Arabic answer says
+# them in Arabic instead of dropping "(good)" into the middle of a sentence.
+QUALITY_LABEL_AR = {
+    "excellent": "ممتاز",
+    "good": "جيد",
+    "ok": "مقبول",
+    "limit": "قلل منه",
+}
+
+
 def _dish_sentence(dish: Dish, lang: str, grams: float | None = None) -> str:
     grams = grams or dish.typical_portion_g
     nutrition = dish.nutrition(grams)
@@ -274,7 +311,7 @@ def _dish_sentence(dish: Dish, lang: str, grams: float | None = None) -> str:
             f"{dish.name_ar}: حوالي {nutrition['kcal']:.0f} سعرة في {grams:.0f} جرام "
             f"(بروتين {nutrition['protein_g']:.0f} جم، كارب {nutrition['carbs_g']:.0f} جم، "
             f"دهون {nutrition['fat_g']:.0f} جم، ألياف {nutrition['fiber_g']:.0f} جم). "
-            f"تقييم الجودة الغذائية {score.score}/100 ({score.label})."
+            f"تقييم الجودة الغذائية {score.score}/100 ({QUALITY_LABEL_AR.get(score.label, score.label)})."
         )
     return (
         f"{dish.name_en}: about {nutrition['kcal']:.0f} kcal in {grams:.0f} g "
@@ -367,7 +404,7 @@ def _grounded_answer(
         # Only a note that really covers the question: without this, a water
         # question the notes do not answer came back as whichever note scored
         # highest, which is how "ولو نص الكمية؟" got an answer about bread.
-        found = best(message)
+        found = None if _is_topicless(message) else best(message)
         if found and found.doc.topic == "water":
             grounding["knowledge"] = {"id": found.doc.id}
             return _note_answer(found.doc, message, lang), grounding, list(found.doc.sources)
@@ -508,7 +545,7 @@ def _grounded_answer(
                         sources.append(source)
             return reply, grounding, sources[:5]
 
-    found = best(message)
+    found = None if _is_topicless(message) else best(message)
     if found:
         grounding["knowledge"] = {"id": found.doc.id, "score": found.score, "coverage": found.coverage}
         return _note_answer(found.doc, message, lang), grounding, list(found.doc.sources)
@@ -719,7 +756,7 @@ def answer(
     # retrieval and the answer read it without the greeting glued to its front.
     asked = _strip_greeting(question)
     language = detect_lang(question, lang)
-    check = safety.check(question)
+    check = safety.check(question, language)
 
     if check.referral:
         # A medical or medicine question stops here, in the user's own language,

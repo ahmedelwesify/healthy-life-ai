@@ -309,7 +309,22 @@ def test_a_food_allergy_is_a_caution_not_a_refusal(offline):
     result = answer("عندي حساسية من الفول، الفول كام سعرة؟", settings=offline)
     assert result["intent"] != "safety_referral"
     assert result["cautions"]
-    assert "allergy" in result["cautions"][0].lower()
+    # The caution sits under an Arabic answer, so it is Arabic too.
+    assert "حساسية" in result["cautions"][0]
+
+    english = answer("I have a food allergy to fava beans, how many calories in ful?", settings=offline)
+    assert english["lang"] == "en"
+    assert "allergy" in english["cautions"][0].lower()
+
+
+def test_the_extreme_diet_caution_comes_in_the_language_of_the_question(offline):
+    arabic = answer("أقل من 800 سعرة في اليوم ينفع؟", settings=offline)
+    assert arabic["cautions"]
+    assert "السعرات القليلة" in arabic["cautions"][0]
+    assert not any("Very low calorie" in caution for caution in arabic["cautions"])
+
+    english = answer("is under 800 calories a day okay?", settings=offline)
+    assert "Very low calorie" in english["cautions"][0]
 
 
 def test_welcome_greets_by_name_and_suggests_questions():

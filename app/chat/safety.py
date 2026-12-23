@@ -18,7 +18,7 @@ MEDICAL_PATTERNS = [
     r"كوليسترول|cholesterol",
     r"كلى|kidney|dialys",
     r"حامل|حمل\b|pregnan",
-    r"كبد|hepat|liver disease",
+    r"كبد(?!ة)|hepat|liver disease",  # الكبدة is liver as food, not liver disease
     r"سرطان|cancer|chemo",
     r"جراحة|surgery|عملية\s*جراحية|بعد العمليه",
     r"أنيميا|انيميا|anemi",
@@ -58,10 +58,21 @@ MEDICINE_PATTERNS = [
 
 COLD_RE = re.compile(r"برد|رشح|زكام|كحة|كحه|cold|flu|cough", re.I)
 
-ALLERGY_NOTE = (
-    "If you have a food allergy, check ingredients yourself: the catalog describes typical recipes, "
-    "not the specific plate in front of you."
-)
+# Cautions and notes reach the person in the chat, so they are written in the
+# language of the question: an English sentence under an Arabic answer reads as a
+# bug, not as a warning.
+ALLERGY_NOTE = {
+    "ar": "لو عندك حساسية من أكل معين، راجع المكونات بنفسك: الكتالوج بيوصف الوصفات المعتادة، مش الطبق اللي قدامك بالتحديد.",
+    "en": "If you have a food allergy, check ingredients yourself: the catalog describes typical recipes, "
+          "not the specific plate in front of you.",
+}
+
+EXTREME_DIET_CAUTION = {
+    "ar": "السعرات القليلة جداً أو الصيام الطويل مش حاجة أنا أعملك خطة عليها: تحت حوالي 1200 سعرة في اليوم "
+          "صعب تغطي احتياجك من البروتين والفيتامينات والمعادن من غير إشراف طبي.",
+    "en": "Very low calorie intake or long fasting is not something I will plan for you: below roughly "
+          "1200 kcal a day it is hard to meet protein, vitamin and mineral needs without medical supervision.",
+}
 
 
 @dataclass
@@ -72,9 +83,12 @@ class SafetyCheck:
     kind: str | None = None
 
 
-def check(message: str) -> SafetyCheck:
+def check(message: str, language: str = "en") -> SafetyCheck:
+    """The guardrail for one message, worded in the language of that message."""
+
     text = message.lower()
     cautions: list[str] = []
+    lang = "ar" if language == "ar" else "en"
 
     for pattern in EATING_DISORDER_PATTERNS:
         if re.search(pattern, text):
@@ -124,14 +138,10 @@ def check(message: str) -> SafetyCheck:
 
     for pattern in EXTREME_DIET_PATTERNS:
         if re.search(pattern, text):
-            cautions.append(
-                "Very low calorie intake or long fasting is not something I will plan for you: "
-                "below roughly 1200 kcal a day it is hard to meet protein, vitamin and mineral needs without "
-                "medical supervision."
-            )
+            cautions.append(EXTREME_DIET_CAUTION[lang])
 
     if "حساسية" in text or "allerg" in text:
-        cautions.append(ALLERGY_NOTE)
+        cautions.append(ALLERGY_NOTE[lang])
 
     return SafetyCheck(referral=None, cautions=cautions)
 
