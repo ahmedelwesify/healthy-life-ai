@@ -125,7 +125,7 @@ def check(message: str) -> SafetyCheck:
     for pattern in EXTREME_DIET_PATTERNS:
         if re.search(pattern, text):
             cautions.append(
-                "Very low calorie intake or long fasting is not something this service will plan for you: "
+                "Very low calorie intake or long fasting is not something I will plan for you: "
                 "below roughly 1200 kcal a day it is hard to meet protein, vitamin and mineral needs without "
                 "medical supervision."
             )

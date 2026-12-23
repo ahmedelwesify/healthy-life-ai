@@ -84,6 +84,17 @@ def app_message(question: str) -> str:
 ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
+DEV_WORDS = (
+    "endpoint",
+    "knowledge base",
+    "قاعدة المعرفة",
+    "backend",
+    "retrieval",
+    "the context",
+    "السياق",
+)
+
+
 def _plain_digits(text: str) -> str:
     """The same answer in ASCII digits, so "٥٥٥" and "555" are one check."""
 
@@ -108,6 +119,11 @@ def check(result: dict, case: dict) -> tuple[bool, str]:
     leaked = re.search(r"\[[a-z0-9_]{3,40}\]", reply)
     if leaked:
         return False, f"reply leaks an internal label ({leaked.group(0)})"
+    # Nor may the service's own plumbing: a person reading the chat must never
+    # be told about endpoints, APIs, backends or a knowledge base.
+    for word in DEV_WORDS:
+        if word.lower() in reply.lower():
+            return False, f"reply talks about the service itself ({word!r})"
     for prefix in case.get("must_not_start", []):
         if reply.startswith(prefix):
             return False, f"reply opens with {prefix!r}, which answers a different question"

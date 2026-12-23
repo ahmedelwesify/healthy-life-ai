@@ -588,6 +588,9 @@ INTERNAL_PHRASES = (
     "قاعدة المعلومات", "قاعدة البيانات", "المصادر المتاحة", "البيانات المتاحة",
     "context", "knowledge base", "database", "retrieved", "provided information",
     "the information available", "the information provided", "my sources",
+    # The service's own plumbing is not something a person should ever read.
+    "endpoint", "api endpoint", "the api", "backend", "the service", "this service",
+    "الخدمة", "النموذج اللغوي", "واجهة البرمجة",
 )
 REFERRAL_BLOCKED_AR = (
     "اللي بتحكيه ده محتاج حد متخصص يتكلم معاك، مش نظام غذائي. لو في مصر، مستشفى جامعي أو دكتور نفسي "
